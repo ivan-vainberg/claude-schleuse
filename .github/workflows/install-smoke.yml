@@ -1,0 +1,26 @@
+name: Disposable Mac installation smoke test
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_disposable:
+        description: Install/update/uninstall only on this disposable hosted Mac (no GUI or VPN testing)
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    if: ${{ inputs.confirm_disposable && github.ref == 'refs/heads/main' }}
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check-public-source.py
+      - run: bash scripts/build-app.sh
+      - name: Exercise installation on disposable VM
+        env:
+          SCHLEUSE_DISPOSABLE_INSTALL_TEST: yes
+        run: bash scripts/ci-install-smoke.sh

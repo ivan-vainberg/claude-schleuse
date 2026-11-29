@@ -35,3 +35,5 @@ No disruptive tests were run as part of public-source preparation. Historical li
 The observer saves local results and flags below `/Library/Application Support/Claude Schleuse/Acceptance`. Never publish its raw output without reviewing/redacting it. Runtime application use does not require this Python recorder.
 
 The CI runner labels follow the [GitHub-hosted runners reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). No CI run is represented as completed before publication.
+
+A separate **Disposable Mac installation smoke test** workflow is manual-only, requires an explicit confirmation input and the main branch, refuses any existing installation, and runs on a fresh hosted VM. It exercises helper installation, reinstallation and removal without opening the GUI or enabling filtering. It has not been run before repository publication and does not validate interactive authorization count, VPN behavior or IPv6.
