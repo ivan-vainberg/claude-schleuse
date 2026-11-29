@@ -22,5 +22,5 @@ jobs:
       - run: bash scripts/build-app.sh
       - name: Exercise installation on disposable VM
         env:
-          SCHLEUSE_DISPOSABLE_INSTALL_TEST: yes
+          SCHLEUSE_DISPOSABLE_INSTALL_TEST: 'yes'
         run: bash scripts/ci-install-smoke.sh
