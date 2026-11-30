@@ -8,6 +8,7 @@ final class GuardAppDelegate: NSObject, NSApplicationDelegate {
     private var decidingExit = false
     private var reopenedWindow: NSWindow?
     private var statusItem: NSStatusItem?
+    private var lastStatusColor: NSColor?
     private var statusSubscription: AnyCancellable?
     private var initiallyPresented = false
 
@@ -15,7 +16,6 @@ final class GuardAppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose(_:)),
             name: NSWindow.willCloseNotification, object: nil)
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = SVGReader.menuBarImage()
         item.button?.setAccessibilityLabel(L("Claude Schleuse"))
         statusItem = item
         updateStatusMenu()
@@ -43,6 +43,14 @@ final class GuardAppDelegate: NSObject, NSApplicationDelegate {
 
     private func updateStatusMenu() {
         let model = GuardModel.shared
+        let color = model.protectionColor
+        if lastStatusColor?.isEqual(color) != true {
+            // Non-template vector drawing preserves the status colour in the
+            // menu bar instead of macOS turning it into a monochrome symbol.
+            statusItem?.button?.image = SVGReader.menuBarImage(color: color, template: false)
+            lastStatusColor = color
+        }
+        statusItem?.button?.setAccessibilityLabel(L("Claude Schleuse: ") + model.statusTitle)
         if let menu = statusItem?.menu {
             for item in menu.items { if let key = item.representedObject as? String { item.title = L(key) } }
             menu.items.first?.title = model.statusTitle
@@ -78,7 +86,6 @@ final class GuardAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func languageChanged() {
         updateStatusMenu()
-        statusItem?.button?.setAccessibilityLabel(L("Claude Schleuse"))
         for window in NSApp.windows where ["Claude Schleuse", "Claude Schleuse"].contains(window.title) { window.title = L("Claude Schleuse") }
         if let about = NSApp.windows.first(where: { $0.isVisible && $0.title.isEmpty && !$0.canBecomeMain }) { about.orderOut(nil) }
     }

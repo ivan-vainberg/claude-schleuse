@@ -87,6 +87,17 @@ final class GuardModel: ObservableObject {
     var refusal: String? { LaunchReadiness.refusal(state: state, installed: installed, verifiedAt: verifiedAt) }
     var ready: Bool { refusal == nil }
     var protection: ProtectionStatus { .resolve(installed: installed, state: state) }
+    var protectionColor: NSColor {
+        if startupInProgress { return .systemBlue }
+        if state?.ipGuard?.trafficBlocked == true { return .systemRed }
+        if protection == .active, ipCheckEnabled, ipRefusal != nil { return .systemOrange }
+        switch protection {
+        case .active: return .systemGreen
+        case .off, .notInstalled: return .systemGray
+        case .needsCheck, .unavailable: return .systemRed
+        case .paused, .vpnMissing: return .systemOrange
+        }
+    }
     var statusTitle: String {
         if startupInProgress { return L("Включаем защиту") }
         if state?.ipGuard?.trafficBlocked == true { return L("Трафик заблокирован") }
@@ -310,15 +321,7 @@ enum AppPage: String, CaseIterable {
 struct GuardView: View {
     @StateObject private var model = GuardModel.shared
     private var statusColor: Color {
-        if model.startupInProgress { return .accentColor }
-        if model.state?.ipGuard?.trafficBlocked == true { return .red }
-        if model.protection == .active, model.ipCheckEnabled, model.ipRefusal != nil { return .orange }
-        switch model.protection {
-        case .active: return Color(nsColor: .systemGreen)
-        case .off, .notInstalled: return .secondary
-        case .needsCheck, .unavailable: return .red
-        case .paused, .vpnMissing: return .orange
-        }
+        Color(nsColor: model.protectionColor)
     }
     private var subtitle: String {
         if model.startupInProgress { return L("Проверяем блокировку прямого выхода.") }
