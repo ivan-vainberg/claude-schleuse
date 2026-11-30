@@ -2,6 +2,9 @@ import Foundation
 func VML(_ key: String) -> String { L(key) }
 enum VMEnglish {
     static let values = [
+        "Язык и регион гостя": "Guest language and region",
+        "Выбираются в гостевой macOS": "Selected in guest macOS",
+
         "Среда приостановлена после потери VPN": "Workspace paused after VPN loss",
         "Не удалось приостановить среду. Интернет остаётся заблокированным.": "Could not pause the workspace. Internet remains blocked.",
         "Для JSON-конфигураций Happ обычные профили не применяются. Нужна отдельная JSON-конфигурация без прямых выходов.": "Happ routing profiles do not apply to JSON configurations. A separate JSON configuration without direct outbounds is required.",

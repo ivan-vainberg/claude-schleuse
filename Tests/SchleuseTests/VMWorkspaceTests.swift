@@ -19,7 +19,7 @@ private func vmTestDirectory() throws -> URL {
 @Test func VMResourcesLeaveMemoryForHostAndStartOffline() throws {
     let plan = VMPlan()
     try plan.validate(hostMemory: 16 * 1_073_741_824, hostCPUs: 10)
-    #expect(plan.network == .disconnected && plan.guestLanguage == "en")
+    #expect(plan.network == .disconnected)
     var invalid = plan; invalid.memoryGiB = Int.max
     #expect(throws: VMStorageError.self) { try invalid.validate(hostMemory: 16 * 1_073_741_824, hostCPUs: 10) }
     invalid = plan; invalid.memoryGiB = 16

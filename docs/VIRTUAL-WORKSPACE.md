@@ -289,3 +289,20 @@ through the existing utun7 tunnel. Pause was then confirmed both by the console
 subtitle and the main settings' enabled Continue button. Guest setup was not
 advanced and the host VPN was not interrupted. This bounded boot/pause check
 passes, while the freeze cause and disruptive live acceptance remain unresolved.
+
+## Language and region correction (build 32)
+
+The previously displayed fixed English label was a requested preference, not a
+measurement of the guest. It has been replaced with an explicit statement that
+language and region are selected inside guest macOS. The unused guestLanguage
+manifest field was removed; old JSON manifests still decode with that unknown
+field ignored. The public VZMacOSInstaller API does not expose guest language or
+region setters. No host global preferences, private NVRAM fields or guest disk
+preferences are modified to pretend otherwise.
+
+For the current guest, English was selected in Setup Assistant and the user's
+chosen United Kingdom region was applied using its visible country selector.
+The next migration page appeared, confirming advancement after that selection;
+Set up as new was selected without importing host files. The earlier Russia
+suggestion matched the host's en_RU locale, but its exact source was not traced.
+This regional selection does not replace independent network egress validation.

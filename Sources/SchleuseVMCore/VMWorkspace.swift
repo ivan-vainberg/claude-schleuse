@@ -18,7 +18,6 @@ public struct VMPlan: Codable, Sendable, Equatable {
     public var memoryGiB = 6
     public var diskGiB = 80
     public var network = VMNetworkMode.disconnected
-    public var guestLanguage = "en"
     public var lanSubnet = VMLANConfiguration.defaultSubnet
     /// Empty means choose the system tunnel used for the public route probe.
     public var vpnInterface = ""
@@ -31,7 +30,6 @@ public struct VMPlan: Codable, Sendable, Equatable {
         memoryGiB = try c.decodeIfPresent(Int.self, forKey: .memoryGiB) ?? 6
         diskGiB = try c.decodeIfPresent(Int.self, forKey: .diskGiB) ?? 80
         network = try c.decodeIfPresent(VMNetworkMode.self, forKey: .network) ?? .disconnected
-        guestLanguage = try c.decodeIfPresent(String.self, forKey: .guestLanguage) ?? "en"
         lanSubnet = try c.decodeIfPresent(String.self, forKey: .lanSubnet) ?? VMLANConfiguration.defaultSubnet
         vpnInterface = try c.decodeIfPresent(String.self, forKey: .vpnInterface) ?? ""
         dnsServers = try c.decodeIfPresent([String].self, forKey: .dnsServers) ?? ["1.1.1.1", "9.9.9.9"]

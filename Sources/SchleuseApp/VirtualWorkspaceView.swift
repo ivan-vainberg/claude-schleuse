@@ -73,7 +73,7 @@ struct VirtualWorkspaceView: View {
                         Stepper("CPU: \(model.plan.cpuCount)", value: $model.plan.cpuCount, in: 2...max(2, min(16, ProcessInfo.processInfo.processorCount - 2)))
                         Stepper(VML("Память") + ": \(model.plan.memoryGiB) GiB", value: $model.plan.memoryGiB, in: 4...max(4, Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824) - 4))
                         Stepper(VML("Виртуальный диск") + ": \(model.plan.diskGiB) GiB", value: $model.plan.diskGiB, in: 64...512, step: 16).disabled(model.workspace != nil)
-                        LabeledContent(VML("Язык гостевой macOS"), value: "English")
+                        LabeledContent(VML("Язык и регион гостя"), value: VML("Выбираются в гостевой macOS"))
                     }.disabled(model.running || model.busy || model.loadingStorage || !model.storageReady || model.savingNetwork)
                     VMNetworkSettingsView(model: model)
                     if model.manifest?.phase != .ready {
