@@ -38,6 +38,20 @@ and require the appropriate signing and provisioning setup for distribution:
 [Network Extensions entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.networkextension),
 [provider deployment](https://developer.apple.com/documentation/technotes/tn3134-network-extension-provider-deployment).
 
-Validation distinguishes deterministic rule/policy tests from live network
-results. No live switch to resolved-address mode or VPN interruption is claimed
-until it has been performed with the user's approval.
+## Validation
+
+Build 1.5 (26) passed 82 Swift tests and 12 isolated maintenance tests. On the
+development Mac, after the user explicitly selected resolved-address mode,
+IPv4 HTTPS probes bound to the physical Wi-Fi interface produced these results
+without switching off the VPN or guard:
+
+- `www.google.com`: HTTP 200.
+- `gemini.google.com`, `generativelanguage.googleapis.com`,
+  `cloudcode-pa.googleapis.com`, `api.anthropic.com`: TCP connection refused.
+- Helper state: active, 48 PF rules, no error and no DNS fallback.
+- All preceding preferences were preserved apart from the approved Google mode.
+
+These are point-in-time checks of known addresses, not proof of complete hostname
+coverage. Live IPv6, DNS outage/recovery, disruptive VPN failure and shared-IP
+collisions remain separate runtime scenarios; deterministic tests cover the
+IPv4/IPv6 rule policy, DNS fallback and keeping other profiles strict.
