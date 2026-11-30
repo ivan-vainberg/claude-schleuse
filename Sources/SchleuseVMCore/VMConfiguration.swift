@@ -10,7 +10,7 @@ public enum VMConfiguration {
         try VZMacMachineIdentifier().dataRepresentation.write(to: bundle.appendingPathComponent(VMStorage.machineName), options: .withoutOverwriting)
         _ = try VZMacAuxiliaryStorage(creatingStorageAt: bundle.appendingPathComponent(VMStorage.auxiliaryName), hardwareModel: requirements.hardwareModel)
     }
-    public static func make(bundle: URL, manifest: VMManifest, isolatedLAN: VMIsolatedLAN? = nil) throws -> VZVirtualMachineConfiguration {
+    public static func make(bundle: URL, manifest: VMManifest, isolatedLAN: VMIsolatedLAN? = nil, hostVPN: VMHostVPN? = nil) throws -> VZVirtualMachineConfiguration {
         try VMStorage.validateFiles(in: bundle, manifest: manifest)
         let config = VZVirtualMachineConfiguration()
         config.cpuCount = manifest.plan.cpuCount
@@ -40,6 +40,13 @@ public enum VMConfiguration {
             let network = VZVirtioNetworkDeviceConfiguration()
             network.attachment = VZFileHandleNetworkDeviceAttachment(fileHandle: isolatedLAN.guestHandle)
             // Stable within this workspace; no physical NIC or host Wi-Fi is passed through.
+            network.macAddress = try VMMACAddress.from(identifier: manifest.identifier)
+            config.networkDevices = [network]
+        } else if manifest.plan.network == .hostVPN {
+            guard #available(macOS 26, *), let hostVPN,
+                  hostVPN.configuration == (try VMLANConfiguration(subnet: manifest.plan.lanSubnet)) else { throw VMHostVPNError.unavailable }
+            let network = VZVirtioNetworkDeviceConfiguration()
+            network.attachment = VZFileHandleNetworkDeviceAttachment(fileHandle: hostVPN.guestHandle)
             network.macAddress = try VMMACAddress.from(identifier: manifest.identifier)
             config.networkDevices = [network]
         }

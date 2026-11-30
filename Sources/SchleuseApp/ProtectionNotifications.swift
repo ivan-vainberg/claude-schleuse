@@ -56,6 +56,12 @@ final class ProtectionNotifications {
         return false
     }
 
+    func workspaceBlocked(enabled: Bool) {
+        guard enabled else { return }
+        deliver(id: "schleuse.workspace.vpn", title: VML("Интернет среды заблокирован"),
+                body: VML("VPN изменился. Переподключите среду в Claude Schleuse."))
+    }
+
     private func deliver(id: String, title: String, body: String) {
         let content = UNMutableNotificationContent()
         content.title = title; content.body = body; content.sound = .default

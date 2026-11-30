@@ -2,7 +2,7 @@ import Foundation
 import Darwin
 
 public enum VMNetworkMode: String, Codable, CaseIterable, Sendable {
-    case disconnected, isolatedLAN
+    case disconnected, isolatedLAN, hostVPN
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         let value = try container.decode(String.self)
@@ -20,6 +20,10 @@ public struct VMPlan: Codable, Sendable, Equatable {
     public var network = VMNetworkMode.disconnected
     public var guestLanguage = "en"
     public var lanSubnet = VMLANConfiguration.defaultSubnet
+    /// Empty means choose the system tunnel used for the public route probe.
+    public var vpnInterface = ""
+    public var dnsServers = ["1.1.1.1", "9.9.9.9"]
+    public var dnsOverTCP = true
     public init() {}
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -29,14 +33,24 @@ public struct VMPlan: Codable, Sendable, Equatable {
         network = try c.decodeIfPresent(VMNetworkMode.self, forKey: .network) ?? .disconnected
         guestLanguage = try c.decodeIfPresent(String.self, forKey: .guestLanguage) ?? "en"
         lanSubnet = try c.decodeIfPresent(String.self, forKey: .lanSubnet) ?? VMLANConfiguration.defaultSubnet
+        vpnInterface = try c.decodeIfPresent(String.self, forKey: .vpnInterface) ?? ""
+        dnsServers = try c.decodeIfPresent([String].self, forKey: .dnsServers) ?? ["1.1.1.1", "9.9.9.9"]
+        dnsOverTCP = try c.decodeIfPresent(Bool.self, forKey: .dnsOverTCP) ?? true
     }
     public var memoryBytes: UInt64 { UInt64(max(memoryGiB, 0)) * 1_073_741_824 }
     public var diskBytes: UInt64 { UInt64(max(diskGiB, 0)) * 1_073_741_824 }
     public func validate(hostMemory: UInt64, hostCPUs: Int, minimumCPUs: Int = 2, minimumMemory: UInt64 = 4_294_967_296) throws {
-        if network == .isolatedLAN { _ = try VMLANConfiguration(subnet: lanSubnet) }
+        try validateNetwork()
         guard cpuCount >= minimumCPUs, cpuCount <= min(16, max(2, hostCPUs - 2)),
               memoryGiB >= 4, memoryGiB <= 64, memoryBytes >= minimumMemory,
               hostMemory >= memoryBytes + 4_294_967_296, diskGiB >= 64, diskGiB <= 512 else { throw VMStorageError.invalidResources }
+    }
+    public func validateNetwork() throws {
+        if network != .disconnected { _ = try VMLANConfiguration(subnet: lanSubnet) }
+        if network == .hostVPN {
+            guard vpnInterface.isEmpty || VMVPNPin.allowsName(vpnInterface) else { throw VMHostVPNError.invalidTunnel }
+            _ = try VMInternetPacketPolicy(configuration: VMLANConfiguration(subnet: lanSubnet), identifier: UUID(), dnsServers: dnsServers)
+        }
     }
 }
 public struct VMManifest: Codable, Sendable {

@@ -56,7 +56,10 @@ final class VMConsoleWindow: NSWindowController, NSWindowDelegate, NSToolbarDele
         shutdownButton.title = VML(owner.shutdownTimedOut ? "Принудительно выключить" : "Завершить macOS")
         shutdownButton.isEnabled = !owner.busy && (!owner.shutdownRequested || owner.shutdownTimedOut)
         if owner.shutdownRequested { window?.subtitle = owner.status }
-        else { window?.subtitle = VML(owner.paused ? "Среда приостановлена" : owner.plan.network == .disconnected ? "Без сети" : "LAN · без Интернета") }
+        else if owner.paused { window?.subtitle = VML("Среда приостановлена") }
+        else if owner.plan.network == .hostVPN {
+            window?.subtitle = owner.internetBlocked ? VML("Интернет среды заблокирован") : VML("VPN основного Mac") + " · " + owner.activeVPNTunnel
+        } else { window?.subtitle = VML(owner.plan.network == .disconnected ? "Без сети" : "LAN · без Интернета") }
         for item in window?.toolbar?.items ?? [] {
             if item.itemIdentifier == Self.pauseID {
                 item.label = pauseButton.title; item.isEnabled = pauseButton.isEnabled

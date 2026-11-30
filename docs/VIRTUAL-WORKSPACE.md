@@ -98,9 +98,10 @@ and projects are installed inside guest macOS; no guest VPN client is required.
 The guest sees a virtual Ethernet device. Host-side egress must enforce the VPN
 path for all guest traffic, including DNS, and close that path on tunnel loss.
 
-The user selected **isolated LAN without Internet** for the current stage.
-The host VPN gateway remains deferred; Happ routing and its direct exceptions
-are unchanged. The LAN is a Unix datagram pair feeding a file-handle network
+The existing workspace remains on **isolated LAN without Internet** until its
+network mode is explicitly changed. Build 30 adds an optional host-VPN mode
+(described below). Adding that mode does not change an existing workspace or
+automatically activate a Happ profile. The LAN is a Unix datagram pair feeding a file-handle network
 attachment. Its built-in responder provides DHCP, gateway ARP and gateway ping,
 and refuses DNS queries locally. It does not use vmnet NAT, a physical bridge,
 a host IPv4/IPv6 socket, host DNS or a forwarding route. Other IP traffic,
@@ -110,8 +111,8 @@ independent even when two guests use the same subnet.
 
 Network changes are saved under the workspace lock while the guest is stopped.
 Installation always runs without a guest NIC; the chosen LAN is used on a normal
-boot. A future host VPN mode must not be presented as ready until its separate
-egress checks pass.
+boot. Host-VPN mode uses its own pinned vmnet transport; there is no
+unrestricted NAT fallback.
 
 Acceptance must demonstrate the guest's public IPv4/IPv6 exit, DNS path, blocked
 physical-interface fallback, tunnel-loss behavior, VPN recovery, host sleep/wake
@@ -178,3 +179,63 @@ tool. Main-window interaction and installation of build 28 await an unlocked Mac
 Apple references: [macOS installation](https://developer.apple.com/documentation/virtualization/installing-macos-on-a-virtual-machine),
 [Virtualization entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.virtualization),
 [NAT attachment](https://developer.apple.com/documentation/virtualization/vznatnetworkdeviceattachment).
+
+## Host VPN networking (build 30)
+
+On macOS 26 or later the optional **Host Mac VPN** mode binds an Apple vmnet
+shared network to one named system tunnel, including its current interface
+index and IPv4 address. Automatic selection uses the system route to 1.1.1.1;
+an explicit utun/tun/ppp/ipsec interface can be saved instead. Browser proxies
+are insufficient. There is no physical bridge, global PF rewrite, host route
+change, IP-forwarding toggle or guest VPN installation. CVMNet is this project's
+own small bridge to the system vmnet framework, not a third-party dependency.
+
+A Unix datagram NIC and a bounded packet gate separate the guest from vmnet.
+The gate accepts its own guest MAC and IPv4 address only, drops IPv6 and reserved,
+private, link-local and multicast destinations, and permits only local DHCP/ARP
+and router ICMP errors as gateway exceptions. DHCP publishes explicit public DNS,
+not the host resolver. Unknown DHCP options, host/search domains, WPAD and boot
+file fields are removed. DNS-over-TCP mode returns a local truncated UDP reply
+(RFC 7766) so the guest resolver retries through the same pinned network using
+TCP. It does not open a host DNS socket. This is needed with the currently tested
+VPN, where UDP queries time out even on the host while TCP DNS succeeds.
+
+Interface checks run per frame and every 200 ms. They are an additional stop
+condition, not the only barrier: vmnet itself pins egress to the selected
+interface. After a lost/replaced tunnel, forwarding remains blocked until the
+user reconnects. Native teardown finishes before creating a replacement on the
+same subnet. Existing guest TCP sessions need to reconnect. A visible blocked
+state, console subtitle and optional existing macOS notifications report loss.
+
+The upstream VPN client must itself route all traffic through its remote VPN;
+its own direct/bypass rules cannot be overridden by pinning packets to its TUN
+interface. The UI states this limitation. The optional Happ action imports a
+separate **Claude Schleuse VPN** full-routing profile using the documented
+`happ://routing/add/` link, preserving an already active profile. Activation and
+VPN reconnection are explicit. A full profile also changes host routing while
+active. The prior routing profile and a private local backup are retained.
+
+Observed checks on the development Mac:
+
+- A disposable empty tunnel carried the control packet. After only that tunnel
+  was deleted, five more test frames produced zero observed fallback packets on
+  the physical interfaces and other host tunnels. The real VPN was not stopped.
+- A positive test through the existing VPN observed the test frame on its exact
+  selected tunnel and no other captured interface.
+- The production CVMNet/VMHostVPN backend negotiated real DHCP Offer/ACK with the
+  stable guest MAC and reserved address, answered gateway ARP, obtained a valid
+  public TCP DNS answer with a matching transaction, and recreated the uplink
+  while preserving the guest's Unix NIC. Public HTTP connectivity was also
+  observed; the Cloudflare trace URL returned an HTTPS redirect, so this test
+  does **not** establish the guest's public IP.
+- 105 Swift tests cover the packet policy, malformed and truncated frames,
+  private/reserved addresses, DNS sanitization, TCP fallback and old-plan
+  compatibility, along with prior app checks. 12 packaging checks passed.
+- The actual native settings component was rendered at 640/820 points in Russian
+  and English, including the blocked/reconnect state. Installation and interaction
+  in the installed build are recorded separately, after deployment.
+
+These checks use simulated guest Ethernet frames, not a completed guest account.
+Public IP inside guest macOS, its system resolver's TCP fallback, the chosen full
+Happ profile, actual VPN restart, sleep/wake and recovery from host crashes still
+require live acceptance. Existing Setup Assistant is deliberately not advanced.

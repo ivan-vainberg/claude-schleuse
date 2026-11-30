@@ -2,13 +2,17 @@ import AppKit
 import Foundation
 @preconcurrency import Virtualization
 import SchleuseVMCore
+import SchleuseCore
 
 #if arch(arm64)
 @MainActor
 final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualMachineDelegate {
     static let shared = VMController()
     @Published var directory = VMPreferences.directory.path
-    @Published var plan = VMPlan()
+    @Published var plan = VMPlan() {
+        didSet { if plan.dnsServers != oldValue.dnsServers { dnsInput = plan.dnsServers.joined(separator: ", ") } }
+    }
+    @Published var dnsInput = "1.1.1.1, 9.9.9.9"
     @Published var imageURL: URL?
     @Published var imageVersion = ""
     @Published var workspace: URL?
@@ -40,13 +44,21 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     private var observation: NSKeyValueObservation?
     private var lease: VMWorkspaceLease?
     private var isolatedLAN: VMIsolatedLAN?
+    private var hostVPN: VMHostVPN?
+    private var networkSessionID = UUID()
+    @Published var internetBlocked = false
+    @Published var activeVPNTunnel = ""
+    @Published var reconnectingVPN = false
+    @Published var vpnCandidates: [String] = []
     private var console: VMConsoleWindow?
     @Published var savingNetwork = false
     @Published var networkMessage = ""
     @Published var networkError: String?
     var networkSettingsChanged: Bool {
         guard let manifest else { return true }
-        return plan.network != manifest.plan.network || plan.lanSubnet != manifest.plan.lanSubnet
+        return plan.network != manifest.plan.network || plan.lanSubnet != manifest.plan.lanSubnet ||
+            plan.vpnInterface != manifest.plan.vpnInterface || plan.dnsServers != manifest.plan.dnsServers ||
+            plan.dnsOverTCP != manifest.plan.dnsOverTCP
     }
     private var download: VMImageDownload?
     private var latestImage: VZMacOSRestoreImage?
@@ -362,6 +374,8 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     func start() {
         guard storageReady, !loadingStorage, !savingNetwork, !busy, !running, let workspace, var value = manifest, value.phase == .ready else { return }
         busy = true; error = nil
+        networkSessionID = UUID(); internetBlocked = false; activeVPNTunnel = ""
+        let networkID = networkSessionID
         shutdownWait?.cancel(); shutdownWait = nil; shutdownRequested = false; shutdownTimedOut = false
         Task {
             do {
@@ -370,8 +384,19 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
                 lease = try VMWorkspaceLease(bundle: workspace)
                 if plan.network == .isolatedLAN {
                     isolatedLAN = try VMIsolatedLAN(configuration: VMLANConfiguration(subnet: plan.lanSubnet), identifier: value.identifier)
+                } else if plan.network == .hostVPN {
+                    let selectedPlan = plan, identifier = value.identifier
+                    let connection = try await Task.detached(priority: .userInitiated) {
+                        let pin = try Self.selectedPin(for: selectedPlan)
+                        let backend = try VMHostVPN(configuration: VMLANConfiguration(subnet: selectedPlan.lanSubnet), identifier: identifier,
+                            pin: pin, dnsServers: selectedPlan.dnsServers, dnsOverTCP: selectedPlan.dnsOverTCP) { [weak self] reason in
+                                Task { @MainActor in self?.vpnBlocked(reason, session: networkID) }
+                            }
+                        return (backend, pin.name)
+                    }.value
+                    hostVPN = connection.0; activeVPNTunnel = connection.1
                 }
-                let configuration = try VMConfiguration.make(bundle: workspace, manifest: value, isolatedLAN: isolatedLAN)
+                let configuration = try VMConfiguration.make(bundle: workspace, manifest: value, isolatedLAN: isolatedLAN, hostVPN: hostVPN)
                 try VMStorage.write(value, to: workspace); manifest = value
                 let machine = VZVirtualMachine(configuration: configuration)
                 machine.delegate = self; virtualMachine = machine
@@ -379,7 +404,11 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
                 running = true; paused = false; busy = false; status = VML("Среда работает")
                 console = VMConsoleWindow(machine: machine, owner: self)
                 console?.present()
-            } catch { self.error = error.localizedDescription; busy = false; virtualMachine = nil; lease = nil; isolatedLAN?.stop(); isolatedLAN = nil }
+            } catch {
+                self.error = vpnError(error); busy = false; virtualMachine = nil; lease = nil
+                isolatedLAN?.stop(); isolatedLAN = nil; hostVPN?.stop(); hostVPN = nil; activeVPNTunnel = ""
+                networkSessionID = UUID()
+            }
         }
     }
     func showConsole() { guard running else { return }; console?.present() }
@@ -439,6 +468,66 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
         shutdownWait?.cancel(); shutdownWait = nil; shutdownRequested = false; shutdownTimedOut = false
         console?.detach(); console = nil
         virtualMachine = nil; lease = nil; isolatedLAN?.stop(); isolatedLAN = nil; status = VML("Среда выключена")
+        hostVPN?.stop(); hostVPN = nil; activeVPNTunnel = ""; internetBlocked = false; reconnectingVPN = false; networkSessionID = UUID()
+    }
+    nonisolated private static func selectedPin(for plan: VMPlan) throws -> VMVPNPin {
+        guard #available(macOS 26, *) else { throw VMHostVPNError.unavailable }
+        let name = plan.vpnInterface.isEmpty ? NetworkGuard.shared.checkRoute(target: "1.1.1.1").interface : plan.vpnInterface
+        return try VMVPNPin.capture(name)
+    }
+    func refreshVPNTunnels() {
+        Task {
+            let names = await Task.detached(priority: .utility) {
+                VMVPNPin.availableNames()
+            }.value
+            vpnCandidates = names
+        }
+    }
+    private func vpnBlocked(_ reason: String, session: UUID) {
+        guard session == networkSessionID else { return }
+        internetBlocked = true; networkError = VML("VPN изменился. Интернет среды заблокирован. Подключите VPN и нажмите «Переподключить».")
+        console?.update()
+        GuardModel.shared.notificationManager.workspaceBlocked(enabled: GuardModel.shared.notificationsEnabled)
+    }
+    func reconnectWorkspaceVPN() {
+        guard running, !busy, !reconnectingVPN, let backend = hostVPN else { return }
+        reconnectingVPN = true; networkError = nil
+        let selectedPlan = plan, session = networkSessionID
+        Task {
+            defer { reconnectingVPN = false }
+            do {
+                let name = try await Task.detached(priority: .utility) {
+                    let pin = try Self.selectedPin(for: selectedPlan)
+                    try backend.reconnect(pin: pin)
+                    return pin.name
+                }.value
+                guard session == networkSessionID else { return }
+                activeVPNTunnel = name; internetBlocked = false; networkMessage = VML("Туннель подключён")
+                console?.update()
+            } catch { if session == networkSessionID { internetBlocked = true; networkError = vpnError(error); console?.update() } }
+        }
+    }
+    func addHappProfile() {
+        do {
+            guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "su.ffg.happ") else {
+                networkError = VML("Happ не установлен. Можно использовать другой VPN с системным туннелем."); return
+            }
+            let link = try HappRoutingProfile.addURL()
+            let configuration = NSWorkspace.OpenConfiguration()
+            NSWorkspace.shared.open([link], withApplicationAt: app, configuration: configuration) { _, _ in }
+            networkMessage = VML("Профиль передан в Happ. Для его применения выберите Claude Schleuse VPN и переподключите VPN.")
+        } catch { networkError = error.localizedDescription }
+    }
+    private func vpnError(_ error: Error) -> String {
+        guard let value = error as? VMHostVPNError else { return error.localizedDescription }
+        switch value {
+        case .unavailable: return VML("Интернет через VPN основного Mac требует macOS 26 или новее.")
+        case .invalidTunnel: return VML("Подключите VPN с системным туннелем. Прокси браузера не подходит.")
+        case .invalidDNS: return VML("Укажите от одного до четырёх публичных IPv4-адресов DNS.")
+        case .tunnelChanged: return VML("VPN изменился. Интернет среды заблокирован. Подключите VPN и нажмите «Переподключить».")
+        case .transport: return VML("Сеть среды остановлена. Прямой выход заблокирован.")
+        case .system(let code): return VML("Не удалось подключить виртуальную сеть.") + " (\(code))"
+        }
     }
     func saveNetworkSettings() {
         guard !busy, !running, !loadingStorage, !savingNetwork else { return }
@@ -448,9 +537,10 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
             else if plan.network == .disconnected { subnet = try VMLANConfiguration() }
             else { throw VMStorageError.invalidNetwork }
             plan.lanSubnet = subnet.subnet
+            try plan.validateNetwork()
             networkError = nil; networkMessage = ""
             guard let workspace, manifest != nil else { networkMessage = VML("Сеть будет сохранена при создании среды."); return }
-            let mode = plan.network
+            let selectedPlan = plan
             savingNetwork = true
             Task {
                 defer { savingNetwork = false }
@@ -459,14 +549,16 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
                         let lease = try VMWorkspaceLease(bundle: workspace)
                         defer { withExtendedLifetime(lease) {} }
                         var value = try VMStorage.read(from: workspace)
-                        value.plan.network = mode; value.plan.lanSubnet = subnet.subnet
+                        value.plan.network = selectedPlan.network; value.plan.lanSubnet = subnet.subnet
+                        value.plan.vpnInterface = selectedPlan.vpnInterface; value.plan.dnsServers = selectedPlan.dnsServers
+                        value.plan.dnsOverTCP = selectedPlan.dnsOverTCP
                         try VMStorage.write(value, to: workspace)
                         return value
                     }.value
                     manifest = updated; networkMessage = VML("Настройки сети сохранены")
                 } catch { networkError = error.localizedDescription }
             }
-        } catch { networkError = VML("Укажите частную подсеть .0/24, например 192.168.231.0/24.") }
+        } catch { networkError = error is VMHostVPNError ? vpnError(error) : VML("Укажите частную подсеть .0/24, например 192.168.231.0/24.") }
     }
 }
 private struct ExternalImageProgress: Decodable { let received: UInt64; let total: UInt64 }

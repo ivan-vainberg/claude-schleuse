@@ -13,7 +13,9 @@ let package = Package(
     targets: [
         .systemLibrary(name: "CSQLite"),
         .target(name: "SchleuseCore", dependencies: ["CSQLite"]),
-        .target(name: "SchleuseVMCore"),
+        .target(name: "CVMNet", cSettings: [.unsafeFlags(["-fblocks"])],
+                linkerSettings: [.linkedFramework("vmnet"), .linkedFramework("CoreFoundation")]),
+        .target(name: "SchleuseVMCore", dependencies: ["CVMNet"]),
         .executableTarget(name: "SchleuseDaemon", dependencies: ["SchleuseCore"]),
         .executableTarget(name: "SchleuseCLI", dependencies: ["SchleuseCore"]),
         .executableTarget(name: "SchleuseApp", dependencies: ["SchleuseCore", "SchleuseVMCore"]),
