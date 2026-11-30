@@ -42,6 +42,28 @@ requires explicit confirmation because guest data may be lost. Closing a window
 does not silently terminate a running guest; quitting during a running VM or an
 installation is refused. RAM-state persistence and snapshots are not implemented.
 
+### Installation progress (build 28)
+
+The progress panel stays above the settings form, outside its scroll area. It
+shows the current operation in Russian or English: preparation, Apple restore,
+copying, flushing disk writes, verification, finalization and completion. Only
+measured work has a numeric percentage. Copy and verification also show bytes;
+preparation, flushing and finalization are indeterminate. Late callbacks cannot
+move the panel back to an earlier stage. The Start workspace button appears only
+after the completed workspace has been committed. A ready manifest restores the
+completed state on relaunch; a killed installation is reported as interrupted.
+
+On a non-APFS storage volume the application prepares its own temporary APFS
+sparse image under `.Installations/<UUID>`, with no physical partition changes.
+Apple restoration runs offline inside that image. The app then copies allocated
+raw-disk extents to the selected volume, flushes writes and verifies each copied
+extent with SHA-256 before committing the workspace. Existing incomplete files
+are moved aside; ready workspaces are never replaced. Failed staging images are
+retained. Successful staging images are detached and removed; a cleanup failure
+keeps the image and reports a notice without marking the installed VM as failed.
+This path needs temporary space for both virtual disks; it checks the worst-case
+budget before creating an image.
+
 ## Isolation defaults
 
 - New workspaces have no network device. The optional Isolated LAN is an
@@ -126,6 +148,15 @@ an 80 GiB virtual disk. The saved plan retains isolated LAN for normal boot;
 installation itself had no network device. Guest Setup Assistant and the English
 language selection still require a real first boot. The host locked before that
 UI check; guest boot and in-guest DHCP remain unverified.
+
+Build 28 has 97 passing Swift tests, including real sparse-file copies,
+zero-filled gaps, read-back verification, intentional destination corruption,
+preservation of previous files and rejection of busy or ready destinations.
+The native progress component was rendered at 360 and 640 points in both themes
+and languages. The new integrated APFS orchestration has not been used for a
+second full macOS installation; the earlier successful installation used the
+same Apple restore API and temporary-image approach through a local recovery
+tool. Main-window interaction and installation of build 28 await an unlocked Mac.
 
 Apple references: [macOS installation](https://developer.apple.com/documentation/virtualization/installing-macos-on-a-virtual-machine),
 [Virtualization entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.virtualization),

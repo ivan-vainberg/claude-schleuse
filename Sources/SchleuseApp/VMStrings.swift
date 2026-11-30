@@ -2,6 +2,15 @@ import Foundation
 func VML(_ key: String) -> String { L(key) }
 enum VMEnglish {
     static let values = [
+        "Подготовка к установке": "Preparing installation",
+        "Перенос среды на выбранный диск": "Moving workspace to the selected disk",
+        "Завершение записи на диск": "Finishing disk writes",
+        "Проверка записанных данных": "Verifying written data",
+        "Завершение установки": "Finishing installation",
+        "Установка не завершена": "Installation incomplete",
+        "Предыдущая установка была прервана. Файлы сохранены.": "The previous installation was interrupted. Files have been kept.",
+        "Проверяем образ macOS…": "Checking the macOS restore image…",
+        "Среда готова. Временный образ сохранён: не удалось завершить очистку.": "Workspace ready. The temporary image was kept because cleanup could not be completed.",
         "Состояние": "Status", "Среда не запущена": "Workspace stopped",
         "Есть несохранённые изменения": "Unsaved changes",
         "Внешний DNS и IPv6": "External DNS and IPv6", "Отключены": "Off",

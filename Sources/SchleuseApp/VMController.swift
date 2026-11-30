@@ -18,6 +18,10 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     @Published var running = false
     @Published var paused = false
     @Published var progress: Double?
+    @Published var installationProgress: VMInstallationProgress?
+    @Published var installationFailure: String?
+    @Published var installationNotice: String?
+    private var installationID = UUID()
     @Published var status = ""
     @Published var error: String?
     @Published var incomingImageBytes: UInt64?
@@ -46,6 +50,10 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
 
     override init() {
         super.init()
+        if VMPreferences.defaults.bool(forKey: "installationInProgress") {
+            installationProgress = .init(.preparing)
+            installationFailure = VML("Предыдущая установка была прервана. Файлы сохранены.")
+        }
         // Never touch a removable volume during view creation. A pending macOS
         // privacy decision can block open(2) indefinitely.
         if let bookmark = VMPreferences.defaults.data(forKey: "storageBookmark") {
@@ -75,15 +83,27 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
         storageAccessStarted = url.startAccessingSecurityScopedResource()
         directory = url.path
         VMPreferences.defaults.set(directory, forKey: "storageDirectory")
-        let saved = VMPreferences.defaults.string(forKey: "lastWorkspace")
+        let pending = VMPreferences.defaults.bool(forKey: "installationInProgress")
+            ? VMPreferences.defaults.string(forKey: "pendingInstallationWorkspace") : nil
+        let saved = pending ?? VMPreferences.defaults.string(forKey: "lastWorkspace")
         do {
             let loaded: VMManifest? = try await Task.detached(priority: .utility) {
                 guard let saved, VMStorage.isWithin(URL(fileURLWithPath: saved), directory: url) else { return nil }
+                guard FileManager.default.fileExists(atPath: URL(fileURLWithPath: saved).appendingPathComponent(VMStorage.manifestName).path) else { return nil }
                 return try VMStorage.read(from: URL(fileURLWithPath: saved))
             }.value
             guard generation == storageGeneration else { return }
             if let loaded, let saved {
                 workspace = URL(fileURLWithPath: saved); manifest = loaded; plan = loaded.plan
+                if loaded.phase == .ready {
+                    installationProgress = .init(.complete, fraction: 1); installationFailure = nil
+                    VMPreferences.defaults.set(saved, forKey: "lastWorkspace")
+                    VMPreferences.defaults.set(false, forKey: "installationInProgress")
+                    VMPreferences.defaults.removeObject(forKey: "pendingInstallationWorkspace")
+                } else if loaded.phase == .installing {
+                    installationProgress = .init(.installing)
+                    installationFailure = VML("Предыдущая установка была прервана. Файлы сохранены.")
+                }
             }
             storageReady = true
             checkIncomingImage()
@@ -94,7 +114,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
         }
     }
     private func checkIncomingImage() {
-        guard storageReady, !busy, !checkingImage, imageURL == nil,
+        guard storageReady, manifest?.phase != .ready, !busy, !checkingImage, imageURL == nil,
               let saved = VMPreferences.defaults.string(forKey: "restoreImage"),
               VMStorage.isWithin(URL(fileURLWithPath: saved), directory: URL(fileURLWithPath: directory)) else { return }
         checkingImage = true
@@ -152,6 +172,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     }
     func loadImage(_ url: URL) async {
         guard !busy else { return }; busy = true; error = nil
+        status = VML("Проверяем образ macOS…")
         defer { busy = false }
         do {
             try await Task.detached(priority: .utility) { try VMStorage.requireFile(url) }.value
@@ -197,50 +218,111 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     func createAndInstall() {
         guard storageReady, !loadingStorage, !savingNetwork, !busy, !running, manifest?.phase != .ready, let image, let imageURL,
               let requirements = image.mostFeaturefulSupportedConfiguration else { return }
-        busy = true; error = nil; progress = 0; status = VML("Создаём виртуальный диск…")
+        busy = true; error = nil; progress = nil; installationFailure = nil; installationNotice = nil
+        installationProgress = .init(.preparing); status = VML("Создаём виртуальный диск…")
+        installationID = UUID()
+        VMPreferences.defaults.set(true, forKey: "installationInProgress")
+        let operationID = installationID
         let selectedPlan = plan
         let directoryURL = URL(fileURLWithPath: directory)
         let existingWorkspace = workspace
         Task {
             let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Installing guest macOS")
             defer { ProcessInfo.processInfo.endActivity(activity) }
+            defer { VMPreferences.defaults.set(false, forKey: "installationInProgress") }
+            var storage: VMInstallationStorage?
             do {
                 try selectedPlan.validate(hostMemory: ProcessInfo.processInfo.physicalMemory, hostCPUs: ProcessInfo.processInfo.processorCount,
                     minimumCPUs: requirements.minimumSupportedCPUCount, minimumMemory: requirements.minimumSupportedMemorySize)
                 var value = try existingWorkspace.map { try VMStorage.read(from: $0) } ?? VMManifest(plan: selectedPlan, macOSBuild: image.buildVersion)
-                guard value.macOSBuild == image.buildVersion, value.plan.diskGiB == selectedPlan.diskGiB else { throw VMStorageError.invalidResources }
+                if value.phase == .ready, let existingWorkspace {
+                    // A completed out-of-process recovery may have replaced an
+                    // old incomplete package since the view was last loaded.
+                    workspace = existingWorkspace; manifest = value; plan = value.plan
+                    installationProgress = .init(.complete, fraction: 1)
+                    VMPreferences.defaults.set(existingWorkspace.path, forKey: "lastWorkspace")
+                    status = VML("macOS установлена"); busy = false
+                    return
+                }
+                guard value.phase != .ready, value.macOSBuild == image.buildVersion, value.plan.diskGiB == selectedPlan.diskGiB else { throw VMStorageError.invalidResources }
                 value.plan = selectedPlan
                 let initialValue = value
-                let newWorkspace: URL
-                if let existingWorkspace { newWorkspace = existingWorkspace }
-                else { newWorkspace = try await Task.detached(priority: .utility) { try VMStorage.create(in: directoryURL, manifest: initialValue) }.value }
-                workspace = newWorkspace; manifest = value
-                VMPreferences.defaults.set(newWorkspace.path, forKey: "lastWorkspace")
-                lease = try VMWorkspaceLease(bundle: newWorkspace)
-                if existingWorkspace == nil { try VMConfiguration.prepareIdentity(in: newWorkspace, image: image) }
-                // Installation never needs a guest network, regardless of the
-                // selected network for the first normal boot.
-                var installValue = value; installValue.plan.network = .disconnected
-                let configuration = try VMConfiguration.make(bundle: newWorkspace, manifest: installValue)
-                let machine = VZVirtualMachine(configuration: configuration)
-                machine.delegate = self; virtualMachine = machine
-                value.phase = .installing; try VMStorage.write(value, to: newWorkspace); manifest = value
-                let newInstaller = VZMacOSInstaller(virtualMachine: machine, restoringFromImageAt: imageURL)
-                installer = newInstaller; status = VML("Устанавливаем macOS…")
-                observation = newInstaller.progress.observe(\.fractionCompleted, options: [.initial, .new]) { [weak self] p, _ in
-                    let fraction = p.fractionCompleted
-                    Task { @MainActor in self?.progress = fraction }
+                // Keep an incomplete destination locked until installation has
+                // finished. The verified copier acquires its own leases later.
+                if let existingWorkspace { lease = try VMWorkspaceLease(bundle: existingWorkspace) }
+                let location = try await Task.detached(priority: .userInitiated) {
+                    try VMInstallationStorage.prepare(directory: directoryURL, existing: existingWorkspace, manifest: initialValue)
+                }.value
+                storage = location
+                VMPreferences.defaults.set(location.destination.path, forKey: "pendingInstallationWorkspace")
+                workspace = location.destination; manifest = value
+                if !location.needsCopy, existingWorkspace == nil { lease = try VMWorkspaceLease(bundle: location.bundle) }
+                var stagingLease: VMWorkspaceLease? = location.needsCopy ? try VMWorkspaceLease(bundle: location.bundle) : nil
+                defer { withExtendedLifetime(stagingLease) {} }
+                let identityExists = [VMStorage.hardwareName, VMStorage.machineName, VMStorage.auxiliaryName]
+                    .map { FileManager.default.fileExists(atPath: location.bundle.appendingPathComponent($0).path) }
+                if identityExists.allSatisfy({ !$0 }) { try VMConfiguration.prepareIdentity(in: location.bundle, image: image) }
+                value.phase = .installing; try VMStorage.write(value, to: location.bundle); manifest = value
+                if !location.needsCopy { VMPreferences.defaults.set(location.destination.path, forKey: "lastWorkspace") }
+                try await installGuest(in: location.bundle, manifest: value, imageURL: imageURL, operationID: operationID)
+                value.phase = .ready; try VMStorage.write(value, to: location.bundle)
+                stagingLease = nil; lease = nil
+                if location.needsCopy {
+                    acceptInstallationProgress(.init(.copying), operationID: operationID)
+                    let controller = self
+                    try await Task.detached(priority: .userInitiated) {
+                        try VMInstalledWorkspaceCopy.copy(from: location.bundle, to: location.destination) { point in
+                            Task { @MainActor in controller.acceptInstallationProgress(point, operationID: operationID) }
+                        }
+                    }.value
                 }
-                try await newInstaller.install()
-                value.phase = .ready; try VMStorage.write(value, to: newWorkspace); manifest = value
-                status = VML("macOS установлена"); progress = nil
-                observation = nil; installer = nil; virtualMachine = nil; lease = nil; busy = false
+                acceptInstallationProgress(.init(.finalizing), operationID: operationID)
+                do { try await Task.detached(priority: .utility) { try location.close(removeTemporaryFiles: true) }.value }
+                catch { installationNotice = VML("Среда готова. Временный образ сохранён: не удалось завершить очистку.") }
+                storage = nil
+                workspace = location.destination; manifest = value
+                VMPreferences.defaults.set(location.destination.path, forKey: "lastWorkspace")
+                VMPreferences.defaults.removeObject(forKey: "pendingInstallationWorkspace")
+                installationProgress = .init(.complete, fraction: 1)
+                status = VML("macOS установлена"); busy = false
             } catch {
-                self.error = error.localizedDescription; busy = false; progress = nil
+                installationFailure = error.localizedDescription; self.error = nil; progress = nil
                 observation = nil; installer = nil; virtualMachine = nil; lease = nil
-                if var value = manifest, let workspace { value.phase = .failed; try? VMStorage.write(value, to: workspace); manifest = value }
+                if var value = manifest {
+                    value.phase = .failed; manifest = value
+                    if let bundle = storage?.bundle, (try? VMStorage.read(from: bundle).phase) != .ready {
+                        try? VMStorage.write(value, to: bundle)
+                    }
+                }
+                if let storage {
+                    _ = try? await Task.detached(priority: .utility) { try storage.close(removeTemporaryFiles: false) }.value
+                    // Do not reuse a partial mounted path on the next attempt.
+                    workspace = existingWorkspace
+                }
+                status = ""; busy = false
             }
         }
+    }
+    private func acceptInstallationProgress(_ point: VMInstallationProgress, operationID: UUID) {
+        guard operationID == installationID, point.follows(installationProgress) else { return }
+        installationProgress = point
+    }
+    private func installGuest(in bundle: URL, manifest: VMManifest, imageURL: URL, operationID: UUID) async throws {
+        defer { observation = nil; installer = nil; virtualMachine = nil }
+        // The temporary installation machine is offline even when the selected
+        // normal-boot plan uses the private LAN.
+        var installation = manifest; installation.plan.network = .disconnected
+        let configuration = try VMConfiguration.make(bundle: bundle, manifest: installation)
+        let machine = VZVirtualMachine(configuration: configuration)
+        machine.delegate = self; virtualMachine = machine
+        let newInstaller = VZMacOSInstaller(virtualMachine: machine, restoringFromImageAt: imageURL)
+        installer = newInstaller; status = VML("Устанавливаем macOS…")
+        acceptInstallationProgress(.init(.installing, fraction: 0), operationID: operationID)
+        observation = newInstaller.progress.observe(\.fractionCompleted, options: [.initial, .new]) { [weak self] p, _ in
+            let fraction = p.fractionCompleted
+            Task { @MainActor in self?.acceptInstallationProgress(.init(.installing, fraction: fraction), operationID: operationID) }
+        }
+        try await newInstaller.install()
     }
     func openWorkspace() {
         guard !busy, !running, !loadingStorage, !savingNetwork else { return }
@@ -257,7 +339,10 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
                 }.value
                 guard value.phase == .ready else { throw VMStorageError.invalidWorkspace }
                 workspace = url; manifest = value; plan = value.plan; error = nil; status = ""; storageReady = true
+                installationProgress = .init(.complete, fraction: 1); installationFailure = nil; installationNotice = nil
                 VMPreferences.defaults.set(url.path, forKey: "lastWorkspace")
+                VMPreferences.defaults.set(false, forKey: "installationInProgress")
+                VMPreferences.defaults.removeObject(forKey: "pendingInstallationWorkspace")
             } catch { self.error = error.localizedDescription }
             }
         }
@@ -265,7 +350,10 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     func newWorkspace() {
         guard !busy, !running, !loadingStorage, !savingNetwork else { return }
         workspace = nil; manifest = nil; status = ""; error = nil
+        installationProgress = nil; installationFailure = nil; installationNotice = nil
         VMPreferences.defaults.removeObject(forKey: "lastWorkspace")
+        VMPreferences.defaults.set(false, forKey: "installationInProgress")
+        VMPreferences.defaults.removeObject(forKey: "pendingInstallationWorkspace")
     }
     func start() {
         guard storageReady, !loadingStorage, !savingNetwork, !busy, !running, let workspace, var value = manifest, value.phase == .ready else { return }
@@ -312,9 +400,11 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
             do { try await virtualMachine.stop(); stopped() } catch { self.error = error.localizedDescription; busy = false }
         }
     }
-    func guestDidStop(_ virtualMachine: VZVirtualMachine) { if installer == nil { stopped() } }
+    func guestDidStop(_ virtualMachine: VZVirtualMachine) {
+        if installer == nil, running, self.virtualMachine === virtualMachine { stopped() }
+    }
     func virtualMachine(_ virtualMachine: VZVirtualMachine, didStopWithError error: Error) {
-        if installer == nil { self.error = error.localizedDescription; stopped() }
+        if installer == nil, running, self.virtualMachine === virtualMachine { self.error = error.localizedDescription; stopped() }
     }
     private func stopped() { running = false; paused = false; busy = false; virtualMachine = nil; lease = nil; isolatedLAN?.stop(); isolatedLAN = nil; status = VML("Среда выключена") }
     func saveNetworkSettings() {

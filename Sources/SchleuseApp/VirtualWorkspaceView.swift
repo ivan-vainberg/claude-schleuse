@@ -25,6 +25,16 @@ struct VirtualWorkspaceView: View {
             if model.running, let machine = model.virtualMachine {
                 GuestDisplay(machine: machine).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                if model.busy || model.installationProgress != nil {
+                    VMInstallationProgressView(
+                        title: operationTitle, fraction: model.installationProgress?.fraction ?? model.progress,
+                        detail: operationDetail, failure: model.installationFailure, notice: model.installationNotice,
+                        complete: model.installationProgress?.stage == .complete,
+                        cancel: model.downloading ? { model.cancelDownload() } : nil,
+                        start: model.manifest?.phase == .ready && !model.busy ? { model.start() } : nil)
+                        .padding(14)
+                    Divider()
+                }
                 Form {
                     if !model.storageReady {
                         Section {
@@ -93,26 +103,37 @@ struct VirtualWorkspaceView: View {
                                     .buttonStyle(.borderedProminent).disabled(model.imageURL == nil || !model.supported)
                             }.disabled(model.busy || model.loadingStorage || !model.storageReady)
                         }
-                    } else if model.manifest?.phase == .ready {
-                        Button(VML("Запустить среду")) { model.start() }.buttonStyle(.borderedProminent).disabled(model.busy)
                     }
                     if model.manifest?.phase == .failed {
                         Text(VML("Установка не завершена. Файлы сохранены; можно создать новую среду.")).foregroundStyle(.secondary)
                     }
-                    if model.busy {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(model.status)
-                            if let progress = model.progress { ProgressView(value: progress).progressViewStyle(.linear) }
-                            else { ProgressView().controlSize(.small) }
-                            if model.downloading { Button(VML("Отменить скачивание")) { model.cancelDownload() } }
-                        }
-                    } else if !model.status.isEmpty { Text(model.status).foregroundStyle(.secondary) }
+                    if !model.busy, model.installationProgress == nil, !model.status.isEmpty { Text(model.status).foregroundStyle(.secondary) }
                     if let error = model.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                     Text(VML("Общие папки, буфер обмена, камера, микрофон и физические диски не передаются в среду."))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }.formStyle(.grouped)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    private var operationTitle: String {
+        if model.installationFailure != nil { return VML("Установка не завершена") }
+        guard let point = model.installationProgress else { return model.status }
+        switch point.stage {
+        case .preparing: return VML("Подготовка к установке")
+        case .installing: return VML("Установка macOS")
+        case .copying: return VML("Перенос среды на выбранный диск")
+        case .flushing: return VML("Завершение записи на диск")
+        case .verifying: return VML("Проверка записанных данных")
+        case .finalizing: return VML("Завершение установки")
+        case .complete: return VML("macOS установлена")
+        }
+    }
+    private var operationDetail: String? {
+        guard let point = model.installationProgress,
+              let completed = point.completedBytes, let total = point.totalBytes, total > 0 else { return nil }
+        let done = ByteCountFormatter.string(fromByteCount: Int64(completed), countStyle: .file)
+        let all = ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: .file)
+        return done + " / " + all
     }
 }
 struct GuestDisplay: NSViewRepresentable {
