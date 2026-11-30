@@ -53,8 +53,22 @@ installation is refused. RAM-state persistence and snapshots are not implemented
 - New guest hardware identity; no host account, Apple ID, browser profile, project
   folder or credentials are imported automatically.
 
-Install and configure the guest's VPN and AI applications inside guest macOS.
-Host PF rules have not been demonstrated as a complete guest traffic boundary.
+The selected design keeps the VPN client on the host Mac. Only AI applications
+and projects are installed inside guest macOS; no guest VPN client is required.
+The guest sees a virtual Ethernet device. Host-side egress must enforce the VPN
+path for all guest traffic, including DNS, and close that path on tunnel loss.
+
+This host VPN gateway is not implemented or validated yet. The current NAT option
+only routes through the host and must not be treated as enforced VPN inheritance.
+Keep the prepared workspace disconnected until the host gateway is ready. Native
+AI-address PF rules alone have not been demonstrated as a complete guest traffic
+boundary. A host VPN with split routing or direct exceptions must not create an
+alternate guest path.
+
+Acceptance must demonstrate the guest's public IPv4/IPv6 exit, DNS path, blocked
+physical-interface fallback, tunnel-loss behavior, VPN recovery, host sleep/wake
+and local-network isolation. Packet blocking must not depend solely on polling
+or pausing the guest after a leak is already possible.
 The guest language is selected in Setup Assistant; the initial plan records
 English, but no private NVRAM editing or fabricated OS-language check is used.
 Account passwords and license agreements remain user steps.
