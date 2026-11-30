@@ -12,26 +12,43 @@ struct VirtualWorkspaceView: View {
                 Text(VML("Виртуальная среда")).font(.headline)
                 Spacer()
                 if model.running {
-                    Text(VML(model.plan.network == .disconnected ? "Без сети" : "LAN · без Интернета")).foregroundStyle(.secondary)
-                    Button(VML(model.paused ? "Продолжить" : "Пауза")) { model.pauseOrResume() }.disabled(model.busy)
-                    Button(VML("Завершить macOS")) { model.requestShutdown() }.disabled(model.busy || model.paused)
-                    Menu(VML("Ещё")) { Button(VML("Принудительно выключить")) { model.forceStop() } }.disabled(model.busy)
+                    Button(VML("Открыть окно среды")) { model.showConsole() }.buttonStyle(.borderedProminent)
+                    Menu(VML("Ещё")) {
+                        Button(VML(model.paused ? "Продолжить" : "Пауза")) { model.pauseOrResume() }.disabled(model.shutdownRequested)
+                        Button(VML("Завершить macOS")) { model.requestShutdown() }.disabled(model.shutdownRequested)
+                        Button(VML("Принудительно выключить")) { model.forceStop() }
+                    }.fixedSize().disabled(model.busy)
+                } else if model.manifest?.phase == .ready {
+                    Button(VML("Запустить среду")) { model.start() }
+                        .buttonStyle(.borderedProminent).disabled(model.busy || model.loadingStorage)
+                    Menu(VML("Ещё")) {
+                        Button(VML("Открыть другую среду…")) { model.openWorkspace() }
+                        Button(VML("Новая среда")) { model.newWorkspace() }
+                    }.fixedSize().disabled(model.busy || model.loadingStorage)
                 } else {
                     Button(VML("Открыть среду…")) { model.openWorkspace() }.disabled(model.busy || model.loadingStorage || model.savingNetwork)
                     if model.workspace != nil { Button(VML("Новая среда")) { model.newWorkspace() }.disabled(model.busy || model.loadingStorage || model.savingNetwork) }
                 }
             }.padding(14)
             Divider()
-            if model.running, let machine = model.virtualMachine {
-                GuestDisplay(machine: machine).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                if model.busy || model.installationProgress != nil {
+            if model.running, model.shutdownRequested {
+                HStack {
+                    if !model.shutdownTimedOut { ProgressView().controlSize(.small) }
+                    Text(model.status).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if model.shutdownTimedOut {
+                        Button(VML("Принудительно выключить")) { model.forceStop() }.disabled(model.busy)
+                    }
+                }.padding(14)
+                Divider()
+            }
+            if model.busy || model.installationProgress != nil {
                     VMInstallationProgressView(
                         title: operationTitle, fraction: model.installationProgress?.fraction ?? model.progress,
                         detail: operationDetail, failure: model.installationFailure, notice: model.installationNotice,
                         complete: model.installationProgress?.stage == .complete,
                         cancel: model.downloading ? { model.cancelDownload() } : nil,
-                        start: model.manifest?.phase == .ready && !model.busy ? { model.start() } : nil)
+                        start: nil)
                         .padding(14)
                     Divider()
                 }
@@ -57,7 +74,7 @@ struct VirtualWorkspaceView: View {
                         Stepper(VML("Память") + ": \(model.plan.memoryGiB) GiB", value: $model.plan.memoryGiB, in: 4...max(4, Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824) - 4))
                         Stepper(VML("Виртуальный диск") + ": \(model.plan.diskGiB) GiB", value: $model.plan.diskGiB, in: 64...512, step: 16).disabled(model.workspace != nil)
                         LabeledContent(VML("Язык гостевой macOS"), value: "English")
-                    }.disabled(model.busy || model.loadingStorage || !model.storageReady || model.savingNetwork)
+                    }.disabled(model.running || model.busy || model.loadingStorage || !model.storageReady || model.savingNetwork)
                     Section(VML("Сеть среды")) {
                         Picker(VML("Подключение"), selection: $model.plan.network) {
                             Text(VML("Без сети")).tag(VMNetworkMode.disconnected)
@@ -70,7 +87,7 @@ struct VirtualWorkspaceView: View {
                                 LabeledContent(VML("Адрес среды"), value: configuration.guestAddress)
                                 LabeledContent(VML("Виртуальный шлюз"), value: configuration.gatewayAddress)
                             }
-                            LabeledContent(VML("Состояние"), value: VML("Среда не запущена"))
+                            LabeledContent(VML("Состояние"), value: VML(model.running ? (model.paused ? "Среда приостановлена" : "Среда работает") : "Среда не запущена"))
                             LabeledContent(VML("Интернет"), value: VML("Отключён"))
                             LabeledContent(VML("Внешний DNS и IPv6"), value: VML("Отключены"))
                             LabeledContent(VML("Домашняя сеть и основной Mac"), value: VML("Доступ закрыт"))
@@ -112,7 +129,6 @@ struct VirtualWorkspaceView: View {
                     Text(VML("Общие папки, буфер обмена, камера, микрофон и физические диски не передаются в среду."))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }.formStyle(.grouped)
-            }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     private var operationTitle: String {
@@ -135,15 +151,6 @@ struct VirtualWorkspaceView: View {
         let all = ByteCountFormatter.string(fromByteCount: Int64(total), countStyle: .file)
         return done + " / " + all
     }
-}
-struct GuestDisplay: NSViewRepresentable {
-    let machine: VZVirtualMachine
-    func makeNSView(context: Context) -> VZVirtualMachineView {
-        let view = VZVirtualMachineView(); view.virtualMachine = machine; view.capturesSystemKeys = false
-        if #available(macOS 14, *) { view.automaticallyReconfiguresDisplay = true }
-        return view
-    }
-    func updateNSView(_ view: VZVirtualMachineView, context: Context) { view.virtualMachine = machine }
 }
 #else
 struct VirtualWorkspaceView: View {

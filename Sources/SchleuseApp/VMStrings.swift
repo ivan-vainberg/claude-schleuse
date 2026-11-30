@@ -2,6 +2,9 @@ import Foundation
 func VML(_ key: String) -> String { L(key) }
 enum VMEnglish {
     static let values = [
+        "Открыть окно среды": "Open workspace window",
+        "Открыть другую среду…": "Open another workspace…",
+        "macOS не ответила на запрос выключения.": "macOS did not respond to the shutdown request.",
         "Подготовка к установке": "Preparing installation",
         "Перенос среды на выбранный диск": "Moving workspace to the selected disk",
         "Завершение записи на диск": "Finishing disk writes",

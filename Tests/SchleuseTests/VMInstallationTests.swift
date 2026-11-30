@@ -96,3 +96,21 @@ private final class InstallationProgressCapture: @unchecked Sendable {
     #expect(!FileManager.default.fileExists(atPath: destination.path))
     #expect(try VMStorage.read(from: source).phase == .ready)
 }
+@Test func HappVMProfileHasNoDirectBypassesAndUsesEncryptedDNS() throws {
+    let profile = try #require(JSONSerialization.jsonObject(with: HappRoutingProfile.data()) as? [String: Any])
+    #expect(profile["GlobalProxy"] as? String == "true")
+    #expect(profile["DirectSites"] as? [String] == [])
+    #expect(profile["DirectIp"] as? [String] == [])
+    #expect(profile["RemoteDNSType"] as? String == "DoH")
+    #expect(profile["DomesticDNSType"] as? String == "DoH")
+    #expect(profile["RemoteDNSDomain"] as? String == profile["DomesticDNSDomain"] as? String)
+}
+@Test func HappVMProfileImportDoesNotAutoActivateOrContainServerCredentials() throws {
+    let url = try HappRoutingProfile.addURL()
+    let prefix = "happ://routing/add/"
+    #expect(url.absoluteString.hasPrefix(prefix))
+    let data = try #require(Data(base64Encoded: String(url.absoluteString.dropFirst(prefix.count))))
+    #expect(data == (try HappRoutingProfile.data()))
+    let profile = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(profile["outbounds"] == nil && profile["password"] == nil && profile["uuid"] == nil)
+}

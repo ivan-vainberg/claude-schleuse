@@ -1,9 +1,11 @@
 # Virtual workspace — local preview
 
-The optional Workspace page contains setup, installation, controls and the guest
-display inside the main Claude Schleuse window. There is one GUI application,
-one Dock icon and one menu-bar item. Switching sections keeps the guest running;
-closing the window keeps it available from the menu bar. The GUI receives
+The optional Workspace page contains setup, installation and a single Start
+workspace action for the last selected machine. Starting opens the guest in a
+separate, regular AppKit window in the same Claude Schleuse application. There
+is one GUI application, one Dock icon and one menu-bar item. The settings window
+stays available. Closing the guest display keeps the guest running; Open workspace
+window brings the same display back. The GUI receives
 `com.apple.security.virtualization`; the privileged network helper does not.
 Existing VM preferences and disk packages are reused. There is no additional
 launch daemon, login job, third-party virtualizer, service subscription or model
@@ -41,6 +43,21 @@ Start, pause, resume and graceful guest shutdown are provided. Force power off
 requires explicit confirmation because guest data may be lost. Closing a window
 does not silently terminate a running guest; quitting during a running VM or an
 installation is refused. RAM-state persistence and snapshots are not implemented.
+
+Build 29 moves the VZ display out of the SwiftUI layout to prevent guest display
+resizing from increasing the main window's minimum size. The guest window has
+Pause/Resume and Shut down controls. A shutdown request resumes a paused guest
+first, shows a waiting state and, after 20 seconds without a stop callback, offers
+explicit force power off. No timeout automatically discards guest state. The
+current test VM was stopped manually after the user approved force power off;
+the previous build's graceful shutdown had not completed and its display was
+black. Build 29 subsequently booted the raw ExFAT-backed VM to the real Setup
+Assistant in a separate, stable-size window. English was selected on the language
+page; the assistant was not continued and no account or license step was completed.
+Pausing from the main window worked. A graceful shutdown from pause resumed the
+guest and visibly entered the waiting state. The initial toolbar labels required
+a further fix after live inspection; the fix sets explicit toolbar item titles
+and actions in addition to their native button views.
 
 ### Installation progress (build 28)
 
@@ -146,8 +163,8 @@ matches the download manifest, and `VZMacOSRestoreImage` recognizes macOS 27.2.1
 The offline installer then completed at 100% on APFS with 4 vCPUs, 6 GiB RAM and
 an 80 GiB virtual disk. The saved plan retains isolated LAN for normal boot;
 installation itself had no network device. Guest Setup Assistant and the English
-language selection still require a real first boot. The host locked before that
-UI check; guest boot and in-guest DHCP remain unverified.
+language selection were later confirmed in build 29. In-guest DHCP, DNS, Internet
+and full guest setup remain unverified. The selected LAN still has no Internet.
 
 Build 28 has 97 passing Swift tests, including real sparse-file copies,
 zero-filled gaps, read-back verification, intentional destination corruption,

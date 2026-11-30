@@ -17,6 +17,9 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     @Published var busy = false
     @Published var running = false
     @Published var paused = false
+    @Published var shutdownRequested = false
+    @Published var shutdownTimedOut = false
+    private var shutdownWait: Task<Void, Never>?
     @Published var progress: Double?
     @Published var installationProgress: VMInstallationProgress?
     @Published var installationFailure: String?
@@ -37,6 +40,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     private var observation: NSKeyValueObservation?
     private var lease: VMWorkspaceLease?
     private var isolatedLAN: VMIsolatedLAN?
+    private var console: VMConsoleWindow?
     @Published var savingNetwork = false
     @Published var networkMessage = ""
     @Published var networkError: String?
@@ -358,6 +362,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     func start() {
         guard storageReady, !loadingStorage, !savingNetwork, !busy, !running, let workspace, var value = manifest, value.phase == .ready else { return }
         busy = true; error = nil
+        shutdownWait?.cancel(); shutdownWait = nil; shutdownRequested = false; shutdownTimedOut = false
         Task {
             do {
                 try plan.validate(hostMemory: ProcessInfo.processInfo.physicalMemory, hostCPUs: ProcessInfo.processInfo.processorCount)
@@ -372,23 +377,46 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
                 machine.delegate = self; virtualMachine = machine
                 try await machine.start()
                 running = true; paused = false; busy = false; status = VML("Среда работает")
+                console = VMConsoleWindow(machine: machine, owner: self)
+                console?.present()
             } catch { self.error = error.localizedDescription; busy = false; virtualMachine = nil; lease = nil; isolatedLAN?.stop(); isolatedLAN = nil }
         }
     }
+    func showConsole() { guard running else { return }; console?.present() }
     func pauseOrResume() {
-        guard !busy, running, let virtualMachine else { return }; busy = true
+        guard !busy, running, !shutdownRequested, let virtualMachine else { return }; busy = true; console?.update()
         Task {
             do {
                 if paused { try await virtualMachine.resume() } else { try await virtualMachine.pause() }
                 paused.toggle(); status = VML(paused ? "Среда приостановлена" : "Среда работает")
             } catch { self.error = error.localizedDescription }
             busy = false
+            console?.update()
         }
     }
     func requestShutdown() {
-        guard !busy, running, !paused, let virtualMachine else { return }
-        do { try virtualMachine.requestStop(); status = VML("Ожидаем завершение macOS…") }
-        catch { self.error = error.localizedDescription }
+        guard !busy, running, !shutdownRequested, let virtualMachine else { return }
+        busy = true; error = nil; shutdownTimedOut = false; console?.update()
+        Task {
+            do {
+                if paused { try await virtualMachine.resume(); paused = false }
+                try virtualMachine.requestStop()
+                shutdownRequested = true; status = VML("Ожидаем завершение macOS…")
+                shutdownWait?.cancel()
+                shutdownWait = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(20)) } catch { return }
+                    guard let self, running, shutdownRequested else { return }
+                    shutdownTimedOut = true
+                    status = VML("macOS не ответила на запрос выключения.")
+                    console?.update()
+                }
+            } catch {
+                self.error = error.localizedDescription
+                shutdownRequested = true; shutdownTimedOut = true
+                status = VML("macOS не ответила на запрос выключения.")
+            }
+            busy = false; console?.update()
+        }
     }
     func forceStop() {
         guard !busy, running, let virtualMachine else { return }
@@ -406,7 +434,12 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     func virtualMachine(_ virtualMachine: VZVirtualMachine, didStopWithError error: Error) {
         if installer == nil, running, self.virtualMachine === virtualMachine { self.error = error.localizedDescription; stopped() }
     }
-    private func stopped() { running = false; paused = false; busy = false; virtualMachine = nil; lease = nil; isolatedLAN?.stop(); isolatedLAN = nil; status = VML("Среда выключена") }
+    private func stopped() {
+        running = false; paused = false; busy = false
+        shutdownWait?.cancel(); shutdownWait = nil; shutdownRequested = false; shutdownTimedOut = false
+        console?.detach(); console = nil
+        virtualMachine = nil; lease = nil; isolatedLAN?.stop(); isolatedLAN = nil; status = VML("Среда выключена")
+    }
     func saveNetworkSettings() {
         guard !busy, !running, !loadingStorage, !savingNetwork else { return }
         do {
