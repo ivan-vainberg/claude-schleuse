@@ -1,5 +1,16 @@
 # Virtual workspace — local preview
 
+> **Live acceptance interrupted (2026-12-01).** The host froze during the
+> workspace/VPN-loss testing session and the user forced a restart with the power
+> button. The resulting `forceReset` report records `btn_rst` in AppleM68Buttons;
+> this identifies the reset mechanism, not the cause of the preceding freeze.
+> A separate virtualization CPU-resource report is present, but does not establish
+> causation. Host-VPN mode has not passed full live acceptance and must not be
+> described as a stable, fully verified mode. Disruptive testing is suspended.
+> After reboot, the VM was not running, the host VPN route was restored, and the
+> native service reported active protection without a breach.
+
+
 The optional Workspace page contains setup, installation and a single Start
 workspace action for the last selected machine. Starting opens the guest in a
 separate, regular AppKit window in the same Claude Schleuse application. There
