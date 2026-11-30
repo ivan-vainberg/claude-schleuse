@@ -83,7 +83,20 @@ English, but no private NVRAM editing or fabricated OS-language check is used.
 Account passwords and license agreements remain user steps.
 
 The VM disk is not encrypted by this application. ExFAT storage does not provide
-APFS cloning or normal Unix permission enforcement. FileVault inside the guest,
+APFS cloning or normal Unix permission enforcement. The first real installation
+on ExFAT failed with `AMRestoreErrorDomain` 35 (`failed to clean NAND`); the VZ
+disk service reported `Punch hole is not supported (err code 25)`. Configuration
+validation alone did not detect this incompatibility. Direct installation on
+ExFAT is therefore not supported by this preview. A temporary APFS sparse image
+on the same external SSD completed installation successfully without repartitioning
+or formatting the physical drive. Moving the completed raw-disk workspace back
+to ExFAT requires a separate real boot check; it must not be inferred from the
+configuration probe. The completed workspace has now been copied back, with
+SHA-256 read-back verification of all 3,868 allocated source extents (25.16 GiB
+of data), exact metadata comparisons, and zero-gap boundary checks. The raw disk
+retains its 80 GiB logical size. The failed pre-install workspace and the APFS
+staging image are retained until the first-boot check succeeds.
+FileVault inside the guest,
 external-drive removal, host sleep/wake, NAT/VPN failure cases and recovery from
 host crashes require separate validation. No absolute isolation or account-ban
 avoidance guarantee is made.
@@ -103,6 +116,16 @@ inside the guest are not claimed before installation.
 Unit tests cover resource limits, non-overwrite behavior, invalid metadata,
 device links and sizes, concurrent writers, absent volumes and download origins.
 Guest installation and boot are recorded only after they have actually completed.
+
+The downloaded Apple restore image passed a full ZIP CRC check (all entries),
+not only a central-directory or file-length check. Its 25,595,954,706-byte size
+matches the download manifest, and `VZMacOSRestoreImage` recognizes macOS 27.2.1
+(26B131).
+The offline installer then completed at 100% on APFS with 4 vCPUs, 6 GiB RAM and
+an 80 GiB virtual disk. The saved plan retains isolated LAN for normal boot;
+installation itself had no network device. Guest Setup Assistant and the English
+language selection still require a real first boot. The host locked before that
+UI check; guest boot and in-guest DHCP remain unverified.
 
 Apple references: [macOS installation](https://developer.apple.com/documentation/virtualization/installing-macos-on-a-virtual-machine),
 [Virtualization entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.virtualization),
