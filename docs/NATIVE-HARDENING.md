@@ -3,7 +3,8 @@
 Local development after the rollback checkpoint
 `working-1.5-before-native-isolation` (`2d601d0`). These changes have not been
 published to GitHub. Build 19 removed the manual permission checklist and its
-launch gate. Build 20 adds optional automatic observation of stored permissions.
+launch gate. Build 21 limits optional automatic observations to readable system
+records: Full Disk Access, Accessibility and Screen Recording.
 
 ## Management boundary
 
@@ -52,23 +53,24 @@ Developer ID/Endpoint Security component and the VM mode remain deferred.
 
 Permissions has a separate opt-in and independent application selection. Every
 30 seconds while enabled, the GUI reads only selected app bundle IDs and exact
-main executable paths from the current user's and system TCC databases. Results
-stay in memory, are not sent to the daemon or network, and are not persisted in
-logs. Only the system SQLite library is linked; no third-party package is used.
+main executable paths from the system TCC database. Only Full Disk Access,
+Accessibility and Screen Recording are queried and displayed. The user database,
+its protected container, camera, microphone, location, local network, files/folders,
+app management and Apple Events are not queried or offered as checks.
 
-This is an experimental reader of a private macOS storage format, not a supported
-TCC status API. Schema errors, missing sources, permission failures, busy databases,
-unknown values and truncated results cannot become a denial result. A missing
-record is shown as such only when both sources were read successfully. Mixed
-folder and automation decisions remain distinct in the detail disclosure.
-Geolocation and Local Network observations remain explicitly unsupported.
+Results stay in memory and are not sent to the daemon or network or persisted in
+logs. Only the system SQLite library is linked; no third-party package is used.
+This experimental reader observes a private macOS storage format, not a supported
+TCC status API. A missing record is shown only after the system database was read
+successfully. Inaccessible or unsupported databases show No data. Unknown values
+and conflicting records cannot become a denial result.
 
 The GUI may need Full Disk Access, granted by the user in macOS. The root service
 is not used to bypass these checks. No database copies, TCC writes, permission
 resets, automatic grants or edits to other applications occur. Stored decisions
-can be stale, can refer to an earlier code identity, and can be overridden by
-device-management policy. They do not attest effective access or hide Wi-Fi.
-See Apple's explanation: https://developer.apple.com/forums/thread/835851.
+can be stale, refer to an earlier code identity, or be overridden by device policy.
+They do not attest effective access or enforce restrictions. See Apple's
+explanation: https://developer.apple.com/forums/thread/835851.
 
 ## Validation before installation
 

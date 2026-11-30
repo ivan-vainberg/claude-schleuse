@@ -67,7 +67,7 @@ Use the GUI to select profiles and gateway addresses. `config/gateway.example.js
 
 External IP requests disclose your egress address to public HTTPS services: ident.me, checkip.amazonaws.com, ipify, icanhazip.com and ifconfig.co. Checks use no cookies or API keys. IP changes are detected on the polling interval, not instantaneously. If the GUI fully quits while the helper remains active, filtering continues but native notifications require the GUI to be running.
 
-The optional **Permissions** check reads saved macOS decisions for independently selected apps every 30 seconds. It may require Full Disk Access for Claude Schleuse. Results remain in memory; permissions are not changed and launching is not gated by them. Missing records and unavailable sources do not mean access is denied. This experimental reader uses private macOS database formats and cannot prove effective access. Location and Local Network checks are not supported.
+The optional **Permissions** check reads saved system records for Full Disk Access, Accessibility and Screen Recording for independently selected apps every 30 seconds. It may require Full Disk Access for Claude Schleuse. Results remain in memory; permissions are not changed and launching is not gated by them. A missing record does not mean access is denied. This experimental reader uses a private macOS database format and cannot prove effective access. No other permission checks are offered.
 
 ## Limits and validation
 

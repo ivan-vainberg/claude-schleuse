@@ -12,31 +12,25 @@ public struct PermissionAuditPreferences: Codable, Sendable {
 
 /// Observations of stored TCC decisions, never proof of effective access.
 public enum PermissionArea: String, CaseIterable, Sendable {
-    case location, localNetwork, files, fullDisk, automation, screen, camera, microphone
+    case fullDisk, accessibility, screen
     public var services: [String] {
         switch self {
-        case .location, .localNetwork: return []
-        case .files: return ["kTCCServiceSystemPolicyDesktopFolder", "kTCCServiceSystemPolicyDocumentsFolder",
-                            "kTCCServiceSystemPolicyDownloadsFolder", "kTCCServiceSystemPolicyNetworkVolumes",
-                            "kTCCServiceSystemPolicyRemovableVolumes"]
         case .fullDisk: return ["kTCCServiceSystemPolicyAllFiles"]
-        case .automation: return ["kTCCServiceSystemPolicyAppBundles", "kTCCServiceAppleEvents", "kTCCServiceAccessibility"]
+        case .accessibility: return ["kTCCServiceAccessibility"]
         case .screen: return ["kTCCServiceScreenCapture"]
-        case .camera: return ["kTCCServiceCamera"]
-        case .microphone: return ["kTCCServiceMicrophone"]
         }
     }
 }
 
 public enum PermissionObservation: Sendable, Equatable {
-    case allowed, denied, limited, undetermined, mixed, noRecord, unavailable, unsupported
+    case allowed, denied, limited, undetermined, mixed, noRecord, unavailable
     /// Unknown and future values must never be interpreted as a denial.
     public static func storedValue(_ value: Int) -> Self {
         switch value { case 0: return .denied; case 2: return .allowed; case 3: return .limited; default: return .undetermined }
     }
 }
 
-public enum PermissionDatabase: String, CaseIterable, Sendable { case user, system }
+public enum PermissionDatabase: String, CaseIterable, Sendable { case system }
 public enum PermissionDatabaseStatus: Sendable, Equatable { case readable, missing, inaccessible, incompatible, incomplete }
 public struct PermissionDatabaseResult: Sendable {
     public let database: PermissionDatabase
@@ -54,14 +48,12 @@ public struct PermissionRecord: Sendable {
     public let service: String
     public let database: PermissionDatabase
     public let authorization: Int
-    public let indirectTarget: String?
 }
 public struct PermissionAuditReport: Sendable {
     public let checkedAt: Date
     public let sources: [PermissionDatabaseResult]
     public let records: [String: [PermissionRecord]]
     public func observation(for area: PermissionArea, application: String) -> PermissionObservation {
-        guard !area.services.isEmpty else { return .unsupported }
         let values = (records[application] ?? []).filter { area.services.contains($0.service) }
             .map { PermissionObservation.storedValue($0.authorization) }
         guard let first = values.first else {
@@ -76,7 +68,6 @@ public struct PermissionAuditReport: Sendable {
 public enum PermissionAuditReader {
     public static func read(targets: [PermissionAuditTarget]) -> PermissionAuditReport {
         read(targets: targets, databases: [
-            .user: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/com.apple.TCC/TCC.db").path,
             .system: "/Library/Application Support/com.apple.TCC/TCC.db"
         ])
     }
@@ -126,7 +117,7 @@ public enum PermissionAuditReader {
         // making a stale immutable copy. Unexpected schema fails closed to No data.
         guard sqlite3_exec(connection, "BEGIN", nil, nil, nil) == SQLITE_OK else { return (.inaccessible, [:]) }
         defer { sqlite3_exec(connection, "ROLLBACK", nil, nil, nil) }
-        let sql = "SELECT service,auth_value,indirect_object_identifier FROM access WHERE ((client_type=0 AND client=?) OR (client_type=1 AND client=?)) AND service IN ("
+        let sql = "SELECT service,auth_value FROM access WHERE ((client_type=0 AND client=?) OR (client_type=1 AND client=?)) AND service IN ("
             + Array(repeating: "?", count: services.count).joined(separator: ",") + ") LIMIT 257"
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(connection, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return (.incompatible, [:]) }
@@ -149,10 +140,8 @@ public enum PermissionAuditReader {
                 guard count <= 256, sqlite3_column_type(statement, 1) == SQLITE_INTEGER,
                       let rawService = sqlite3_column_text(statement, 0) else { return (.incomplete, [:]) }
                 let service = String(cString: rawService)
-                let rawTarget = sqlite3_column_text(statement, 2).map { String(cString: $0) }
-                let indirect = rawTarget == "UNUSED" ? nil : rawTarget
                 collected[target.id, default: []].append(.init(service: service, database: source,
-                    authorization: Int(sqlite3_column_int64(statement, 1)), indirectTarget: indirect))
+                    authorization: Int(sqlite3_column_int64(statement, 1))))
             }
         }
         return (.readable, collected)
