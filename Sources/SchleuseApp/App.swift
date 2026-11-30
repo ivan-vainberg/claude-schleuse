@@ -29,6 +29,12 @@ final class GuardModel: ObservableObject {
     @Published var newVPN = ""
     @Published var lastCheckAt: Date?
     @Published var startupInProgress = false
+    @Published var selectedAccessApplication = "Claude"
+    @Published var accessReview: AccessReviewSettings = {
+        guard let data = UserDefaults.standard.data(forKey: "accessReview"),
+              let settings = try? JSONDecoder().decode(AccessReviewSettings.self, from: data) else { return .init() }
+        return settings
+    }() { didSet { saveAccessReview() } }
     @Published var launchAtLogin = false
     @Published var loginNeedsApproval = false
     @Published var changingLoginItem = false
@@ -67,7 +73,12 @@ final class GuardModel: ObservableObject {
     private var refreshing = false
     private var loadedEndpoint = false
     private var startupAttempted = false
-    private let preview = CommandLine.arguments.contains("--preview")
+    private let preview = CommandLine.arguments.contains("--preview") || Bundle.main.bundleIdentifier?.hasSuffix(".preview") == true
+    var isPreview: Bool { preview }
+    var managementUpgradeRequired: Bool { installed && state != nil && state?.managementAuthorizationVersion != 1 }
+    var managementRefusal: String? {
+        managementUpgradeRequired ? L("Обновите службу защиты для этой версии приложения.") : nil
+    }
 
     var refusal: String? { LaunchReadiness.refusal(state: state, installed: installed, verifiedAt: verifiedAt) }
     var ready: Bool { refusal == nil }
@@ -144,6 +155,7 @@ final class GuardModel: ObservableObject {
 
     func command(_ command: IPCCommand, verify: Bool = false) {
         guard !busy, !preview else { return }
+        if !command.isReadOnly, let reason = managementRefusal { error = reason; return }
         busy = true; error = nil; verifiedAt = nil
         Task {
             let reply = await Task.detached { SchleuseClient.send(command) }.value
@@ -167,6 +179,9 @@ final class GuardModel: ObservableObject {
             let result = await Task.detached { () -> IPCResponse? in
                 var configured = SchleuseClient.send(.status, timeout: 3)
                 guard configured?.success == true else { return configured }
+                guard configured?.state?.managementAuthorizationVersion == 1 else {
+                    return IPCResponse(success: false, message: "Обновите службу защиты для этой версии приложения.", state: configured?.state)
+                }
                 // The app owns startup. Migrate the old independent helper boot option off.
                 if configured?.state?.enableAtBoot == true {
                     configured = SchleuseClient.send(.setBootProtection(enabled: false))
@@ -193,6 +208,8 @@ final class GuardModel: ObservableObject {
 
     func launchSelectedApplication() {
         guard !busy, !preview else { return }
+        if let reason = managementRefusal { error = reason; return }
+        if let reason = accessLaunchRefusal { error = reason; page = .access; return }
         busy = true; error = nil; verifiedAt = nil
         let target = launchTarget
         Task {
@@ -210,6 +227,9 @@ final class GuardModel: ObservableObject {
                 error = reason; busy = false; return
             }
             guard let path = target.path else { error = L("Приложение не установлено."); busy = false; return }
+            guard !accessReview.needsReview(application: target.id, revision: applicationRevision(target)) else {
+                error = L("Проверьте разрешения выбранного приложения в разделе «Доступ»."); busy = false; page = .access; return
+            }
             let app = URL(fileURLWithPath: path)
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, failure in
@@ -274,11 +294,12 @@ final class GuardModel: ObservableObject {
 }
 
 enum AppPage: String, CaseIterable {
-    case overview, protection, application
+    case overview, protection, access, application
     var title: String {
         switch self {
         case .overview: return L("Обзор")
         case .protection: return L("Защита")
+        case .access: return L("Доступ")
         case .application: return L("Приложение")
         }
     }
@@ -320,6 +341,7 @@ struct GuardView: View {
                 switch model.page {
                 case .overview: overview
                 case .protection: protectionSettings
+                case .access: AccessReviewSettingsView(model: model)
                 case .application: applicationSettings
                 }
             }
@@ -373,7 +395,7 @@ struct GuardView: View {
                 if let error = model.registrationError ?? model.error {
                     Text(L(error)).font(.system(size: 12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 }
-                if model.installed, let version = model.state?.helperVersion, version != "1.5" {
+                if model.managementUpgradeRequired || (model.installed && model.state?.helperVersion != nil && model.state?.helperVersion != "1.5") {
                     Button(L("Обновить защиту")) { model.restartManagedHelper() }.disabled(model.busy)
                 }
                 if model.backgroundApprovalRequired {

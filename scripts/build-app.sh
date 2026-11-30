@@ -33,7 +33,7 @@ p.write_bytes(plistlib.dumps({
  'CFBundleIdentifier':'com.vainberg.claude-schleuse.app',
  'CFBundleName':'Claude Schleuse','CFBundleDisplayName':'Claude Schleuse',
  'CFBundleIconFile':'AppIcon.icns','CFBundleExecutable':'ClaudeSchleuse','CFBundlePackageType':'APPL',
- 'CFBundleShortVersionString':'1.5','CFBundleVersion':'17',
+ 'CFBundleShortVersionString':'1.5','CFBundleVersion':'18',
  'LSMinimumSystemVersion':'13.0','NSHighResolutionCapable':True,
  'NSHumanReadableCopyright':''
 }))
@@ -44,8 +44,10 @@ done
 for exe in claude-schleuse claude-schleuse-daemon claude-schleuse-login; do
     /usr/bin/codesign --force --sign - "$APP/Contents/MacOS/$exe"
 done
-/usr/bin/codesign --force --sign - "$APP"
+/usr/bin/codesign --force --sign - --options runtime "$APP"
 /usr/bin/codesign --verify --deep --strict "$APP"
+# Refuse a package whose GUI cannot be pinned by the privileged installer.
+"$APP/Contents/MacOS/claude-schleuse" management-identity "$APP" >/dev/null
 if [[ -d "$FINAL_APP" ]]; then /bin/mv "$FINAL_APP" "$STAGE/previous.bundle"; fi
 /bin/mv "$APP" "$FINAL_APP"
 echo "Built: $FINAL_APP"

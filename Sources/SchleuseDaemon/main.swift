@@ -161,6 +161,7 @@ final class DaemonServer: @unchecked Sendable {
         locked {
             state.browserProtection = config.browserProtection
             state.helperVersion = "1.5"
+            state.managementAuthorizationVersion = 1
             state.ipGuard = IPGuardState(settings: config.ipGuardSettings,
                 status: config.ipGuardSettings.enabled ? .pending : .off)
             state.supportedServices = TargetDomains.allServiceKeys
@@ -589,6 +590,7 @@ final class DaemonServer: @unchecked Sendable {
                 if errno != EINTR { Thread.sleep(forTimeInterval: 0.05) }
                 continue
             }
+            guard fcntl(clientFD, F_SETFD, FD_CLOEXEC) == 0 else { close(clientFD); continue }
             // One slow or silent client must not block the others.
             DispatchQueue.global(qos: .userInitiated).async { [self] in autoreleasepool { handleClient(clientFD) } }
         }
@@ -629,9 +631,16 @@ final class DaemonServer: @unchecked Sendable {
         var uid: uid_t = 0
         var gid: gid_t = 0
         let known = getpeereid(fd, &uid, &gid) == 0
-        // Changing protection is reserved for root and the user sitting at this Mac.
-        if !cmd.isReadOnly, !(known && (uid == 0 || uid == Self.consoleUserID())) {
-            sendResponse(IPCResponse(success: false, message: "Недостаточно прав для этой команды"), to: fd)
+        // A shell or AI tool has the console user's UID too. Only the exact
+        // root-pinned, hardened GUI (or root maintenance) may change protection.
+        if !cmd.isReadOnly, !ManagementAuthorization.allows(socket: fd, consoleUID: Self.consoleUserID()) {
+            sendResponse(IPCResponse(success: false, message: "Изменять защиту можно только из установленного Claude Schleuse или с правами администратора."), to: fd)
+            return
+        }
+        if cmd.isReadOnly, !(known && (uid == 0 || uid == Self.consoleUserID())) {
+            // Other local accounts can check liveness, not inspect this user's
+            // processes, IP observations, gateway list and configuration.
+            sendResponse(IPCResponse(success: known, message: known ? "OK" : "Недостаточно прав для этой команды"), to: fd)
             return
         }
 

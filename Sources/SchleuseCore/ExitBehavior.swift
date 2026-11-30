@@ -12,7 +12,10 @@ public enum ExitBehavior: String, CaseIterable, Sendable {
 
     public enum Decision: Equatable { case keep, disableIfIdle, askToCloseApps, unavailable }
 
-    public func decision(state: SchleuseState?) -> Decision {
+    public func decision(state: SchleuseState?, externalQuitRequest: Bool = false) -> Decision {
+        // An AppleEvent must not turn the signed GUI into a firewall-disable
+        // deputy. Interactive Cmd+Q/menu actions still follow the exit setting.
+        guard !externalQuitRequest else { return .keep }
         guard self == .disableWhenIdle else { return .keep }
         guard let state else { return .unavailable }
         guard state.isGuardActive else { return .keep }

@@ -86,7 +86,7 @@ if [[ "$ACCOUNT" != root && "$ACCOUNT" != loginwindow ]]; then
     fi
     /bin/rm -f "$USER_HOME/Library/LaunchAgents/com.vainberg.claude-schleuse.login.plist"
 fi
-/bin/rm -f "$HELPER" "$CLI" "$SUPPORT/claude-schleuse-daemon"
+/bin/rm -f "$HELPER" "$CLI" "$SUPPORT/claude-schleuse-daemon" "$SUPPORT/management-client.json"
 /bin/rm -f /var/run/claude-schleuse.managed.sock /var/run/claude-schleuse.managed.pid /var/run/claude-schleuse.sock /var/run/claude-schleuse.pid /var/run/claude-schleuse.frozen /var/run/claude-schleuse.pftoken
 if [[ "$PURGE_SETTINGS" == 1 ]]; then /bin/rm -f "$SUPPORT/config.json" "$SUPPORT/guard.enabled" "$SUPPORT/control.sha256"; fi
 echo 'Claude Schleuse services removed. Application, logs, user files and API secrets were kept.'

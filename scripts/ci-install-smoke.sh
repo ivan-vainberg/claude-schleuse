@@ -15,16 +15,35 @@ sudo -n /usr/bin/ditto 'outputs/Claude Schleuse.app' "$APP"
 sudo -n /bin/bash "$APP/Contents/Resources/install-bundled-helper.sh" "$APP"
 STATUS_FILE=$(mktemp "$RUNNER_TEMP/schleuse-status.XXXXXX")
 trap 'rm -f "$STATUS_FILE"' EXIT
-"$CLI" status > "$STATUS_FILE"
+sudo -n "$CLI" status > "$STATUS_FILE"
 python3 - "$STATUS_FILE" <<'PY'
 import json,sys
 s=json.load(open(sys.argv[1]))['state']
 assert s['helperVersion']=='1.5'
+assert s['managementAuthorizationVersion']==1
 assert s['isGuardActive'] is False, 'A fresh helper must not enable filtering without the GUI'
 assert s['ipGuard']['settings']['enabled'] is False
 assert s['ipGuard']['settings']['allowedIPs']==''
 PY
 sudo -n test -s "$SUPPORT/control.sha256"
+sudo -n test -s "$SUPPORT/management-client.json"
+# CLI and direct same-user socket requests must both fail, without changing the
+# default OFF state. Only the disposable runner's helper is contacted here.
+if "$CLI" configure-claude; then echo 'Unprivileged CLI changed configuration' >&2; exit 5; fi
+python3 - <<'PY'
+import json,socket
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+    client.settimeout(5)
+    client.connect('/var/run/claude-schleuse.managed.sock')
+    client.sendall(b'{"disableGuard":{}}')
+    client.shutdown(socket.SHUT_WR)
+    data=b''
+    while True:
+        chunk=client.recv(8192)
+        if not chunk:break
+        data+=chunk
+    assert json.loads(data)['success'] is False, 'Same-user raw IPC must not manage protection'
+PY
 # Exercise update registration without opening the GUI or changing network routes.
 sudo -n /bin/bash "$APP/Contents/Resources/install-bundled-helper.sh" "$APP"
 "$CLI" ping >/dev/null

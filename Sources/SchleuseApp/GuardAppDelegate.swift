@@ -34,7 +34,7 @@ final class GuardAppDelegate: NSObject, NSApplicationDelegate {
     func prepareInitialPresentation() {
         guard !initiallyPresented else { return }
         initiallyPresented = true
-        guard GuardModel.shared.startMinimized, SchleuseClient.isDaemonInstalled else { return }
+        guard !GuardModel.shared.isPreview, GuardModel.shared.startMinimized, SchleuseClient.isDaemonInstalled else { return }
         DispatchQueue.main.async {
             NSApp.setActivationPolicy(.accessory)
             NSApp.windows.filter { ["Claude Schleuse", "Claude Schleuse"].contains($0.title) }.forEach { $0.orderOut(nil) }
@@ -145,6 +145,9 @@ final class GuardAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let model = GuardModel.shared
         guard !decidingExit, !model.busy else { return .terminateCancel }
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let externalQuit = event?.eventClass == kCoreEventClass && event?.eventID == kAEQuitApplication
+        if externalQuit || model.isPreview { return .terminateNow }
         if model.exitBehavior == .keepProtection || !SchleuseClient.isDaemonInstalled { return .terminateNow }
         decidingExit = true
         model.busy = true
@@ -152,7 +155,7 @@ final class GuardAppDelegate: NSObject, NSApplicationDelegate {
             let status = await Task.detached { SchleuseClient.send(.status) }.value
             model.state = status?.state
             let shouldExit: Bool
-            switch model.exitBehavior.decision(state: status?.state) {
+            switch model.exitBehavior.decision(state: status?.state, externalQuitRequest: externalQuit) {
             case .keep: shouldExit = true
             case .unavailable:
                 showFailure(L("Служба не отвечает. Защита не изменена."))

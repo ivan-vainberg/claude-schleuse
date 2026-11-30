@@ -83,8 +83,9 @@ extension GuardModel {
         return nil
     }
     var launchRefusal: String? {
+        if let reason = managementRefusal { return reason }
         if let reason = LaunchReadiness.preflightRefusal(state: state, installed: installed, service: launchTarget.service) { return L(reason) }
-        return ipRefusal
+        return ipRefusal ?? accessLaunchRefusal
     }
     func adoptIPState(_ state: SchleuseState?) {
         guard let ip = state?.ipGuard else { return }
@@ -198,6 +199,10 @@ extension GuardModel {
     func serviceMessage(_ response: IPCResponse?) -> String {
         guard let response else { return L("Служба защиты не отвечает.") }
         if language == .ru { return response.message }
+        if response.message == "Изменять защиту можно только из установленного Claude Schleuse или с правами администратора."
+            || response.message == "Обновите службу защиты для этой версии приложения." {
+            return L(response.message)
+        }
         // Protocol prose can come from older helpers. Do not expose it as untranslated interface copy.
         return response.success ? L("Операция выполнена") : L("Служба не выполнила операцию. Повторите проверку защиты.")
     }

@@ -6,6 +6,8 @@ public struct SchleuseState: Codable, Sendable {
     public var browserProtection: BrowserProtectionSettings? = nil
     public var ipGuard: IPGuardState? = nil
     public var helperVersion: String? = nil
+    /// nil means the helper predates pinned GUI management authorization.
+    public var managementAuthorizationVersion: Int? = nil
     public var supportedServices: [String]? = nil
     public var isGuardActive: Bool
     public var isPaused: Bool
@@ -93,6 +95,7 @@ public struct SchleuseState: Codable, Sendable {
         browserProtection = try c.decodeIfPresent(BrowserProtectionSettings.self, forKey: .browserProtection)
         ipGuard = try c.decodeIfPresent(IPGuardState.self, forKey: .ipGuard)
         helperVersion = try c.decodeIfPresent(String.self, forKey: .helperVersion)
+        managementAuthorizationVersion = try c.decodeIfPresent(Int.self, forKey: .managementAuthorizationVersion)
         supportedServices = try c.decodeIfPresent([String].self, forKey: .supportedServices)
         isGuardActive = try c.decodeIfPresent(Bool.self, forKey: .isGuardActive) ?? false
         isPaused = try c.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
@@ -210,6 +213,7 @@ public struct SchleuseSocketConfig {
     public static func open(path: String = activeSocketPath, bindInstead: Bool = false) -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return -1 }
+        guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 else { close(fd); return -1 }
         var addr = address(for: path)
         let len = socklen_t(MemoryLayout<sockaddr_un>.size)
         let rc = withUnsafePointer(to: &addr) {
