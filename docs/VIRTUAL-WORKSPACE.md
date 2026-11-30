@@ -250,3 +250,33 @@ These checks use simulated guest Ethernet frames, not a completed guest account.
 Public IP inside guest macOS, its system resolver's TCP fallback, the chosen full
 Happ profile, actual VPN restart, sleep/wake and recovery from host crashes still
 require live acceptance. Existing Setup Assistant is deliberately not advanced.
+
+## Follow-up hardening (build 31)
+
+The cause of the host freeze remains unresolved. These changes are defensive,
+not a claim that the freeze has been remediated:
+
+- Tunnel loss closes the packet gate immediately but no longer starts vmnet
+  teardown concurrently with the VPN provider removing its tunnel. The pinned
+  uplink is retained, unused, until explicit reconnect or workspace stop.
+- Network-object destruction is deferred until the stop callback has returned;
+  completion is reported only after releasing the subnet reservation.
+- A terminal Unix socket read error cancels its read source, preventing repeated
+  readiness callbacks on a failed transport. EAGAIN and EINTR remain transient.
+- A running guest is requested to pause after VPN loss. If pause fails, traffic
+  still remains blocked and the application reports the pause failure. Reconnect
+  does not resume the guest automatically; Continue is explicit and unavailable
+  while the network is blocked.
+- The Happ setup help now states that its routing-profile import does not apply
+  to provider JSON configurations. On the development Mac a separate private
+  JSON connection, Claude Schleuse VPN - UK, was imported before the freeze. Its
+  proxy transport and authentication were preserved, freedom/direct outbounds
+  removed, and TCP DNS routed through the proxy. The original subscription and
+  ru profile remain available. It is a standalone copy, not subscription-managed.
+
+The revised C lifecycle passed 12 local ARP-only creation/callback/stop cycles
+under AddressSanitizer with all 12 callback contexts disposed. No VM or VPN
+interruption was used for that check. The native paused/blocked settings view
+was inspected in Russian and English at 640 and 820 points. Full live acceptance,
+including pause after actual VPN loss, remains pending and is not replaced by
+unit or component checks.

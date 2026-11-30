@@ -52,7 +52,7 @@ final class VMConsoleWindow: NSWindowController, NSWindowDelegate, NSToolbarDele
     func update() {
         guard let owner = workspaceController else { return }
         pauseButton.title = VML(owner.paused ? "Продолжить" : "Пауза")
-        pauseButton.isEnabled = !owner.busy && !owner.shutdownRequested
+        pauseButton.isEnabled = !owner.busy && !owner.shutdownRequested && !(owner.paused && owner.internetBlocked && owner.plan.network == .hostVPN)
         shutdownButton.title = VML(owner.shutdownTimedOut ? "Принудительно выключить" : "Завершить macOS")
         shutdownButton.isEnabled = !owner.busy && (!owner.shutdownRequested || owner.shutdownTimedOut)
         if owner.shutdownRequested { window?.subtitle = owner.status }

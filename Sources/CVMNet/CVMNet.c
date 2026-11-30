@@ -38,10 +38,15 @@ static void release_net(SCVMNet *s) {
 }
 static void stop_on_queue(SCVMNet *s) API_AVAILABLE(macos(26.0));
 static void did_stop(SCVMNet *s, int result) {
-    // Release the subnet reservation before allowing an in-place reconnect.
-    if (s->network) { CFRelease((CFTypeRef)s->network); s->network=NULL; }
-    s->stop_status=result;
-    dispatch_semaphore_signal(s->closed);
+    // Do not destroy a vmnet network while still inside its stop callback.
+    // Finish on the next queue turn, then allow reuse of the subnet.
+    retain_net(s);
+    dispatch_async(s->queue,^{
+        if (s->network) { CFRelease((CFTypeRef)s->network); s->network=NULL; }
+        s->stop_status=result;
+        dispatch_semaphore_signal(s->closed);
+        release_net(s);
+    });
 }
 static void stop_on_queue(SCVMNet *s) {
     if (!s->start_finished || s->stop_started) return;

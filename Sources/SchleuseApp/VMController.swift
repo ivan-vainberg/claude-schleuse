@@ -404,6 +404,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
                 running = true; paused = false; busy = false; status = VML("Среда работает")
                 console = VMConsoleWindow(machine: machine, owner: self)
                 console?.present()
+                pauseForVPNLoss()
             } catch {
                 self.error = vpnError(error); busy = false; virtualMachine = nil; lease = nil
                 isolatedLAN?.stop(); isolatedLAN = nil; hostVPN?.stop(); hostVPN = nil; activeVPNTunnel = ""
@@ -413,7 +414,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     }
     func showConsole() { guard running else { return }; console?.present() }
     func pauseOrResume() {
-        guard !busy, running, !shutdownRequested, let virtualMachine else { return }; busy = true; console?.update()
+        guard !busy, running, !shutdownRequested, !(paused && internetBlocked && plan.network == .hostVPN), let virtualMachine else { return }; busy = true; console?.update()
         Task {
             do {
                 if paused { try await virtualMachine.resume() } else { try await virtualMachine.pause() }
@@ -421,6 +422,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
             } catch { self.error = error.localizedDescription }
             busy = false
             console?.update()
+            pauseForVPNLoss()
         }
     }
     func requestShutdown() {
@@ -488,6 +490,23 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
         internetBlocked = true; networkError = VML("VPN изменился. Интернет среды заблокирован. Подключите VPN и нажмите «Переподключить».")
         console?.update()
         GuardModel.shared.notificationManager.workspaceBlocked(enabled: GuardModel.shared.notificationsEnabled)
+        pauseForVPNLoss()
+    }
+    private func pauseForVPNLoss() {
+        guard plan.network == .hostVPN, internetBlocked, running, !paused, !busy,
+              !shutdownRequested, let machine = virtualMachine else { return }
+        let session = networkSessionID
+        busy = true; console?.update()
+        Task {
+            do {
+                try await machine.pause()
+                guard session == networkSessionID else { return }
+                paused = true; status = VML("Среда приостановлена после потери VPN")
+            } catch {
+                if session == networkSessionID { self.error = VML("Не удалось приостановить среду. Интернет остаётся заблокированным.") }
+            }
+            if session == networkSessionID { busy = false; console?.update() }
+        }
     }
     func reconnectWorkspaceVPN() {
         guard running, !busy, !reconnectingVPN, let backend = hostVPN else { return }

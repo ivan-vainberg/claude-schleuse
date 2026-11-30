@@ -25,12 +25,22 @@ struct VMNetworkSettingsView: View {
                             .disabled(model.busy || model.reconnectingVPN)
                         if model.reconnectingVPN { ProgressView().controlSize(.small) }
                     }
+                    if model.paused {
+                        HStack {
+                            Text(VML("Среда приостановлена")).foregroundStyle(.secondary)
+                            Spacer()
+                            Button(VML("Продолжить")) { model.pauseOrResume() }
+                                .disabled(model.busy || model.internetBlocked || model.reconnectingVPN || model.shutdownRequested)
+                        }
+                    }
                 }
                 Text(VML("При потере туннеля Интернет блокируется. Для возобновления нажмите «Переподключить»."))
                     .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text(VML("В VPN-клиенте нужен режим всего трафика без прямых исключений. Он действует и на основной Mac."))
                     .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 DisclosureGroup(VML("Настройка Happ")) {
+                    Text(VML("Для JSON-конфигураций Happ обычные профили не применяются. Нужна отдельная JSON-конфигурация без прямых выходов."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Text(VML("Добавьте отдельный профиль Claude Schleuse VPN. Текущий профиль сохранится; выберите новый в Happ и переподключите VPN. После работы можно вернуть прежний."))
                         .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button(VML("Добавить профиль в Happ")) { model.addHappProfile() }

@@ -14,7 +14,7 @@ struct VirtualWorkspaceView: View {
                 if model.running {
                     Button(VML("Открыть окно среды")) { model.showConsole() }.buttonStyle(.borderedProminent)
                     Menu(VML("Ещё")) {
-                        Button(VML(model.paused ? "Продолжить" : "Пауза")) { model.pauseOrResume() }.disabled(model.shutdownRequested)
+                        Button(VML(model.paused ? "Продолжить" : "Пауза")) { model.pauseOrResume() }.disabled(model.shutdownRequested || (model.paused && model.internetBlocked && model.plan.network == .hostVPN))
                         Button(VML("Завершить macOS")) { model.requestShutdown() }.disabled(model.shutdownRequested)
                         Button(VML("Принудительно выключить")) { model.forceStop() }
                     }.fixedSize().disabled(model.busy)

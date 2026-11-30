@@ -33,7 +33,7 @@ p.write_bytes(plistlib.dumps({
  'CFBundleIdentifier':'com.vainberg.claude-schleuse.app',
  'CFBundleName':'Claude Schleuse','CFBundleDisplayName':'Claude Schleuse',
  'CFBundleIconFile':'AppIcon.icns','CFBundleExecutable':'ClaudeSchleuse','CFBundlePackageType':'APPL',
- 'CFBundleShortVersionString':'1.5','CFBundleVersion':'30',
+ 'CFBundleShortVersionString':'1.5','CFBundleVersion':'31',
  'LSMinimumSystemVersion':'13.0','NSHighResolutionCapable':True,
  'NSHumanReadableCopyright':''
 }))

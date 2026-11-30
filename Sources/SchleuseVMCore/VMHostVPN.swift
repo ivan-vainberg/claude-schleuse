@@ -114,7 +114,9 @@ public final class VMHostVPN: @unchecked Sendable {
         var bytes=[UInt8](repeating:0,count:65_536)
         for _ in 0..<64{
             let count=recv(resources.peer.fileDescriptor,&bytes,bytes.count,MSG_DONTWAIT)
-            guard count>0 else{break}
+            if count<0 && (errno==EAGAIN || errno==EWOULDBLOCK){break}
+            if count<0 && errno==EINTR{continue}
+            guard count>0 else{readSource.cancel();block(VMHostVPNError.transport);break}
             guard !resources.stopped,!resources.blocked,count<=1514 else{continue}
             guard pin.isCurrent else{block(VMHostVPNError.tunnelChanged);continue}
             guard let native=resources.native,let frame=policy.outbound(Data(bytes.prefix(count))) else{continue}
@@ -130,7 +132,10 @@ public final class VMHostVPN: @unchecked Sendable {
     }
     private func block(_ error:VMHostVPNError){
         guard !resources.stopped,!resources.blocked else{return}
-        resources.blocked=true;onBlocked(error.localizedDescription);resources.closeNative()
+        // Close the packet gate immediately, but do not tear vmnet down while
+        // the VPN provider may still be removing its interface. Kernel pinning
+        // prevents fallback. Native teardown waits for explicit reconnect/stop.
+        resources.blocked=true;onBlocked(error.localizedDescription)
     }
     /// Call on a background task. The Unix NIC stays attached to the running
     /// guest, while old NAT state is discarded and a new pinned uplink is made.
