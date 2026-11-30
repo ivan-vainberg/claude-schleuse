@@ -89,6 +89,7 @@ public final class NetworkGuard: @unchecked Sendable {
     // MARK: Leak probe
 
     /// Physical (non-tunnel) interfaces that are up and have a routable IPv4 address.
+    /// A vmnet-only bridge is the guest's internal link, not another host Internet exit.
     public func physicalInterfaces() -> [String] {
         var head: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&head) == 0, let first = head else { return [] }
@@ -105,9 +106,33 @@ public final class NetworkGuard: @unchecked Sendable {
             guard name.hasPrefix("en") || name.hasPrefix("bridge") else { continue }
             let v4 = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
             if v4 >> 16 == 0xA9FE { continue } // 169.254/16 self-assigned
+            if name.hasPrefix("bridge"),
+               let description = run("/sbin/ifconfig", [name]),
+               let route = run("/sbin/route", ["-n", "get", "-ifscope", name, Self.routeProbeAddress]),
+               Self.isInternalVMBridge(interface: name, configuration: description, route: route) { continue }
             if !names.contains(name) { names.append(name) }
         }
         return names
+    }
+
+    /// Exclude only a positively identified, vmnet-only bridge without an upstream gateway.
+    /// Unknown, mixed and physically bridged networks remain subject to the strict probe.
+    /// This changes the host self-test inventory, never the firewall rules or guest policy.
+    static func isInternalVMBridge(interface: String, configuration: String, route: String) -> Bool {
+        guard interface.hasPrefix("bridge"), !interface.dropFirst(6).isEmpty,
+              interface.dropFirst(6).allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
+        let members = configuration.components(separatedBy: .newlines).compactMap { line -> String? in
+            let parts = line.split(whereSeparator: { $0.isWhitespace })
+            return parts.first == "member:" && parts.count > 1 ? String(parts[1]) : nil
+        }
+        guard !members.isEmpty, members.allSatisfy({ name in
+            name.hasPrefix("vmenet") && !name.dropFirst(6).isEmpty &&
+                name.dropFirst(6).allSatisfy({ $0.isASCII && $0.isNumber })
+        }) else { return false }
+        let fields = route.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard fields.contains("interface: \(interface)"), fields.contains("destination: default"),
+              let flags = fields.first(where: { $0.hasPrefix("flags:") }) else { return false }
+        return !fields.contains(where: { $0.hasPrefix("gateway:") }) && !flags.contains("GATEWAY")
     }
 
     public enum ProbeResult: Sendable {

@@ -129,8 +129,9 @@ Acceptance must demonstrate the guest's public IPv4/IPv6 exit, DNS path, blocked
 physical-interface fallback, tunnel-loss behavior, VPN recovery, host sleep/wake
 and local-network isolation. Packet blocking must not depend solely on polling
 or pausing the guest after a leak is already possible.
-The guest language is selected in Setup Assistant; the initial plan records
-English, but no private NVRAM editing or fabricated OS-language check is used.
+The guest language is selected in Setup Assistant. The manifest does not set or
+measure the guest language; no private NVRAM editing or fabricated OS-language
+check is used.
 Account passwords and license agreements remain user steps.
 
 The VM disk is not encrypted by this application. ExFAT storage does not provide
@@ -301,8 +302,99 @@ region setters. No host global preferences, private NVRAM fields or guest disk
 preferences are modified to pretend otherwise.
 
 For the current guest, English was selected in Setup Assistant and the user's
-chosen United Kingdom region was applied using its visible country selector.
+chosen United Kingdom region was selected using its visible country selector.
 The next migration page appeared, confirming advancement after that selection;
 Set up as new was selected without importing host files. The earlier Russia
 suggestion matched the host's en_RU locale, but its exact source was not traced.
 This regional selection does not replace independent network egress validation.
+
+## Host metadata boundary investigation (2026-12-01)
+
+After the next boot, Setup Assistant again selected Russian. The previous GUI
+check demonstrated a selection and advancement, not persistence or separation
+from host regional metadata. It must not be treated as a verified isolation fix.
+
+Read-only inspection found country override records in both the current guest's
+auxiliary storage and the retained incomplete-installation package from before
+guest Internet was enabled. A disposable auxiliary storage created through
+`VZMacAuxiliaryStorage` alone, without an installer, VM start, or network, did not
+contain those records. This narrows their introduction to a subsequent stage;
+the exact write operation was not dynamically traced. Searching raw storage can
+also find older records, so this is not a substitute for reading live guest
+NVRAM variables.
+
+Static inspection of the installed Apple Virtualization VM service found a
+`CFLocaleCopyCurrent` / `CFLocaleGetValue(kCFLocaleCountryCode)` sequence copying
+the country to offset 0xc4, and serialization of that same offset under
+`host_country_code`. This is a host regional metadata channel in Apple's virtual
+platform, independent of the application's directory-sharing and IP filters.
+No supported switch for this field was found in the inspected public SDK.
+No system binary, host locale, live guest firmware, or guest disk was modified.
+The implementation must not claim complete host metadata anonymity.
+
+A bounded diagnostic using the production `VMHostVPN` Ethernet backend obtained
+the same public IPv4 as a separate HTTPS request from the host through its
+current VPN. Its DHCP response contained the configured public DNS servers, and
+its DNS query went through the pinned tunnel. This check used a separate test
+NIC and subnet; it was not a request from inside the running guest OS and does
+not complete guest acceptance or tunnel-loss testing. Exact local results and
+binary inspection excerpts are kept in ignored `work/` and `outputs/` files.
+
+The VM configuration still attaches no host directory, physical Wi-Fi adapter,
+clipboard agent, camera, microphone, host disk, or guest socket service. Those
+device choices do not suppress the virtual platform's country field. Apple also
+documents that VM iCloud identities derive from host Secure Enclave information,
+while remaining distinct from other VMs; this is another reason not to describe
+Apple virtualization as making the host unidentifiable to Apple:
+https://developer.apple.com/documentation/virtualization/using-icloud-with-macos-virtual-machines
+
+### Post-setup guest observations and host self-test (build 33)
+
+After the user completed setup, commands in the actual guest confirmed
+`en_GB.UTF-8`, `Europe/London`, and live `SetupCountryOverride=RU` and
+`lca_wifi_country_override=RU`. Guest System Settings was changed to English
+(UK) as its only preferred language, British spelling, and UK-only dictation
+language (dictation remains off). Region UK, British keyboard, London timezone,
+and disabled Siri with a UK language/British voice were already selected.
+Language persistence after a restart is still pending; no guest NVRAM was written
+and the host's preferences were not changed.
+
+An HTTPS request made in the actual guest returned the same public IPv4 as the
+host and Happ's local SOCKS proxy. IPinfo identified that address as London/GB;
+RIPE RDAP identified its /24 as GB. The guest Google search screenshot instead
+showed Moscow "From your IP address". This discrepancy does not by itself prove
+an origin-IP leak, nor does the UK registration prove physical server location.
+Destination-specific routing and guest acceptance remain separate checks.
+Inspection then found Happ's ordinary UK subscription server selected rather
+than the prepared full-tunnel copy. A tunnel interface alone cannot establish
+that the provider sends every destination through its proxy.
+
+The host self-test also included vmnet's `bridge100` as a physical Internet
+exit. A bound TCP attempt through Wi-Fi was refused immediately, while the
+internal vmnet bridge timed out and invalidated the strict aggregate proof.
+Build 33 excludes a bridge only when all its members are positively identified
+as vmnet interfaces and its scoped default route has no upstream gateway.
+Mixed, physical, routed, and unknown bridges remain included. Firewall rules
+and kernel-counter requirements are unchanged. Failed proofs now report the
+blocked/untested interfaces and before/after counters for diagnosis.
+The 106-test suite passed. Build 33 was installed and its strict deep signature
+check passed. With the real guest running and `bridge100` present, a fresh
+application self-test returned `leakProbePassed=true`, 48 rules and no error.
+No VPN-loss test was performed.
+
+The guest did not acknowledge the graceful shutdown request and showed a black
+display. The user explicitly approved force-stopping only the guest. While it
+was stopped, Happ was switched to the existing `Claude Schleuse VPN - UK` copy;
+the UI confirmed that exact profile selected. After the update the existing
+guest booted and the user logged in manually. Guest Safari's IPinfo JSON showed
+the same public address and London/GB; an independently opened WHOER page also
+showed UK and Europe/London. A new private Safari window still showed Russia on
+Google. Google's own `/sorry/` response inside that guest explicitly displayed
+the same public IPv4, also matching a host SOCKS request. No CAPTCHA was solved.
+These observations point to Google's IP geolocation differing from RIPE and
+IPinfo, rather than an origin address exposed in these particular requests.
+They do not establish every possible destination, protocol or failure case.
+Changing Google's search region would change presentation, not this mapping;
+another exit address or a correction by Google is needed for consistent UK
+classification. Guest firmware country metadata remains a separate unresolved
+boundary, and the host-freeze limitation above still applies.

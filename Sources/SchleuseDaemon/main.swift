@@ -338,7 +338,9 @@ final class DaemonServer: @unchecked Sendable {
                 guard FirewallEvidence.proved(before: before, after: after,
                     blocked: result.blocked.count, leaking: result.leaking.count,
                     untested: result.untested.count) else {
-                    return result.leaking.isEmpty ? ["kernel block evidence missing"] : result.leaking
+                    return result.leaking.isEmpty
+                        ? ["kernel block evidence missing; blocked=\(result.blocked.joined(separator: ",")); untested=\(result.untested.joined(separator: ",")); packets=\(before.map(String.init) ?? "unknown")->\(after.map(String.init) ?? "unknown")"]
+                        : result.leaking
                 }
             }
             return []
