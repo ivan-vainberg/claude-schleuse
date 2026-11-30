@@ -1,0 +1,568 @@
+import AppKit
+import SwiftUI
+import SchleuseCore
+import ServiceManagement
+
+@MainActor
+final class GuardModel: ObservableObject {
+    static let shared = GuardModel()
+    @Published var page: AppPage = .overview
+    @Published var protectionFocus: String?
+    @Published var installed = false
+    @Published var state: SchleuseState? {
+        didSet {
+            if let services = state?.enabledServices { UserDefaults.standard.set(services, forKey: "lastEnabledServices") }
+            if let domains = state?.directDomains { UserDefaults.standard.set(domains, forKey: "cachedDirectDomains") }
+            if let domains = state?.additionalVPNHosts { UserDefaults.standard.set(domains, forKey: "cachedVPNHosts") }
+            adoptIPState(state)
+            notificationManager.observe(state, enabled: notificationsEnabled)
+        }
+    }
+    @Published var busy = false
+    @Published var message = ""
+    @Published var error: String?
+    @Published var verifiedAt: Date?
+    @Published var endpoint = ""
+    @Published var showDetails = false
+    @Published var showDiagnostics = false
+    @Published var newDirect = ""
+    @Published var newVPN = ""
+    @Published var lastCheckAt: Date?
+    @Published var startupInProgress = false
+    @Published var launchAtLogin = false
+    @Published var loginNeedsApproval = false
+    @Published var changingLoginItem = false
+    @Published var loginError: String?
+    @Published var registrationError: String?
+    @Published var backgroundApprovalRequired = false
+    @Published var exitBehavior = ExitBehavior(rawValue: UserDefaults.standard.string(forKey: "exitBehavior") ?? "") ?? .disableWhenIdle {
+        didSet { UserDefaults.standard.set(exitBehavior.rawValue, forKey: "exitBehavior") }
+    }
+    @Published var startMinimized = UserDefaults.standard.object(forKey: "startMinimized") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(startMinimized, forKey: "startMinimized") }
+    }
+    @Published var language = AppLanguage(rawValue: UserDefaults.standard.string(forKey: "appLanguage") ?? "ru") ?? .ru {
+        didSet {
+            UserDefaults.standard.set(language.rawValue, forKey: "appLanguage")
+            NotificationCenter.default.post(name: .schleuseLanguageChanged, object: nil)
+        }
+    }
+    @Published var selectedApplication = UserDefaults.standard.string(forKey: "selectedApplication") ?? "Claude" {
+        didSet { UserDefaults.standard.set(selectedApplication, forKey: "selectedApplication") }
+    }
+    @Published var ipRules = ""
+    @Published var savedIPRules = ""
+    @Published var ipInterval = 30
+    @Published var showIPDetails = false
+    @Published var showIPSources = false
+    @Published var ipSettingsError: String?
+    @Published var notificationsEnabled = UserDefaults.standard.bool(forKey: "notificationsEnabled") {
+        didSet { UserDefaults.standard.set(notificationsEnabled, forKey: "notificationsEnabled") }
+    }
+    @Published var notificationTestResult: String?
+    @Published var notificationError: String?
+    let notificationManager = ProtectionNotifications()
+    var loadedIPSettings = false
+    private var timer: Timer?
+    private var refreshing = false
+    private var loadedEndpoint = false
+    private var startupAttempted = false
+    private let preview = CommandLine.arguments.contains("--preview")
+
+    var refusal: String? { LaunchReadiness.refusal(state: state, installed: installed, verifiedAt: verifiedAt) }
+    var ready: Bool { refusal == nil }
+    var protection: ProtectionStatus { .resolve(installed: installed, state: state) }
+    var statusTitle: String {
+        if startupInProgress { return L("Включаем защиту") }
+        if state?.ipGuard?.trafficBlocked == true { return L("Трафик заблокирован") }
+        if protection == .active, ipCheckEnabled, ipRefusal != nil { return L("Внешний IP не подтверждён") }
+        return protection == .unavailable ? L("Состояние защиты неизвестно") : L(protection.title)
+    }
+    var canLaunch: Bool { launchRefusal == nil && launchTarget.path != nil }
+    var claudeRunning: Bool { state?.protectedProcesses.contains { $0.category == "Claude" } == true }
+    var directDomains: [String] { state?.directDomains ?? (state?.polzaDirect == true ? ["polza.ai"] : UserDefaults.standard.stringArray(forKey: "cachedDirectDomains") ?? []) }
+    var vpnHosts: [String] { state?.additionalVPNHosts ?? UserDefaults.standard.stringArray(forKey: "cachedVPNHosts") ?? [] }
+
+    init() {
+        refreshLoginItem()
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+    }
+
+    func start() {
+        guard !startupAttempted else { return }
+        startupAttempted = true
+        installed = !preview && SchleuseClient.isDaemonInstalled
+        guard installed else { refresh(); return }
+        startupInProgress = true
+        enable()
+    }
+
+    func refreshLoginItem() {
+        guard !preview else { return }
+        if LoginStartup.isEnabled { launchAtLogin = true; loginNeedsApproval = false; return }
+        let previous = SMAppService.agent(plistName: LoginStartup.label).status
+        launchAtLogin = previous == .enabled || previous == .requiresApproval || SMAppService.mainApp.status == .enabled
+        loginNeedsApproval = false
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        guard !preview, !changingLoginItem else { return }
+        changingLoginItem = true; loginError = nil
+        Task {
+            do {
+                let previous = SMAppService.agent(plistName: LoginStartup.label)
+                if !LoginStartup.isEnabled, previous.status != .notRegistered { try? await previous.unregister() }
+                if SMAppService.mainApp.status != .notRegistered { try? await SMAppService.mainApp.unregister() }
+                try await Task.detached { try LoginStartup.setEnabled(enabled) }.value
+            } catch { loginError = L("Не удалось изменить автозагрузку: ") + error.localizedDescription }
+            refreshLoginItem(); changingLoginItem = false
+        }
+    }
+
+    func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
+
+    func refresh() {
+        refreshLoginItem()
+        guard !busy, !refreshing else { return }
+        guard !preview else { installed = false; return }
+        installed = SchleuseClient.isDaemonInstalled
+        guard installed else { state = nil; verifiedAt = nil; return }
+        refreshing = true
+        Task {
+            let reply = await Task.detached { SchleuseClient.send(.status, timeout: 2) }.value
+            self.state = reply?.state
+            if ProtectionStatus.resolve(installed: installed, state: reply?.state) == .active { self.error = nil }
+            if !loadedEndpoint, let state = reply?.state { endpoint = state.customVPNEndpoint ?? ""; loadedEndpoint = true }
+            if reply == nil || reply?.state?.isFirewallLive != true || reply?.state?.isVPN != true {
+                self.verifiedAt = nil
+            }
+            refreshing = false
+        }
+    }
+
+    func command(_ command: IPCCommand, verify: Bool = false) {
+        guard !busy, !preview else { return }
+        busy = true; error = nil; verifiedAt = nil
+        Task {
+            let reply = await Task.detached { SchleuseClient.send(command) }.value
+            state = reply?.state
+            message = serviceMessage(reply)
+            if reply?.success != true { error = message }
+            if verify, reply?.success == true, reply?.state?.leakProbePassed == true {
+                verifiedAt = Date()
+                lastCheckAt = verifiedAt
+            }
+            busy = false
+            refresh()
+            if verify { Task { await checkExternalIP(force: true) } }
+        }
+    }
+
+    func enable() {
+        guard installed, !busy, !preview else { startupInProgress = false; return }
+        busy = true; error = nil; verifiedAt = nil
+        Task {
+            let result = await Task.detached { () -> IPCResponse? in
+                var configured = SchleuseClient.send(.status, timeout: 3)
+                guard configured?.success == true else { return configured }
+                // The app owns startup. Migrate the old independent helper boot option off.
+                if configured?.state?.enableAtBoot == true {
+                    configured = SchleuseClient.send(.setBootProtection(enabled: false))
+                    guard configured?.success == true else { return configured }
+                }
+                if configured?.state?.isFirewallLive == true { return SchleuseClient.send(.selfTest) }
+                guard configured?.state?.protectedProcesses.filter({ $0.category != "Browsers" }).isEmpty == true else {
+                    return IPCResponse(success: false, message: L("Сначала закройте защищаемые приложения. Затем включите защиту и откройте нужное через Claude Schleuse."), state: configured?.state)
+                }
+                guard let enabled = SchleuseClient.send(.enableGuard) else { return nil }
+                guard enabled.success else { return enabled }
+                return SchleuseClient.send(.selfTest)
+            }.value
+            state = result?.state
+            message = serviceMessage(result)
+            if result?.success == true, result?.state?.isFirewallLive == true,
+               result?.state?.leakProbePassed == true { verifiedAt = Date(); lastCheckAt = verifiedAt }
+            else { error = message }
+            busy = false
+            startupInProgress = false
+            refresh()
+        }
+    }
+
+    func launchSelectedApplication() {
+        guard !busy, !preview else { return }
+        busy = true; error = nil; verifiedAt = nil
+        let target = launchTarget
+        Task {
+            if ipCheckEnabled {
+                guard await verifyIPBeforeLaunch() else {
+                    error = L("Трафик заблокирован до подтверждения внешнего IP."); busy = false; return
+                }
+            }
+            let reply = await Task.detached { SchleuseClient.send(.selfTest) }.value
+            let now = Date()
+            state = reply?.state
+            if reply?.success == true { verifiedAt = now; lastCheckAt = now }
+            if let reason = LaunchReadiness.refusal(state: state, installed: installed,
+                                                    verifiedAt: verifiedAt, now: now, service: target.service) {
+                error = reason; busy = false; return
+            }
+            guard let path = target.path else { error = L("Приложение не установлено."); busy = false; return }
+            let app = URL(fileURLWithPath: path)
+            let configuration = NSWorkspace.OpenConfiguration()
+            NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, failure in
+                Task { @MainActor in
+                    self.busy = false
+                    if let failure { self.error = failure.localizedDescription }
+                    else { self.message = L("Приложение открыто") }
+                }
+            }
+        }
+    }
+
+    func install() { restartManagedHelper() }
+    func continueApprovedInstallation() {}
+    func unifyBackgroundRegistration() { restartManagedHelper() }
+
+    func saveEndpoint() {
+        let value = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.isEmpty || TargetDomains.parseEndpointHost(from: value) != nil else {
+            error = L("Введите имя сервера или IP."); return
+        }
+        command(.configure(services: nil, autoFreeze: nil, customVPNEndpoint: value))
+    }
+
+    func setService(_ key: String, enabled: Bool) {
+        var keys = Set(state?.enabledServices ?? ["Claude"])
+        if enabled { keys.insert(key) } else { keys.remove(key) }
+        guard !keys.isEmpty || browserProtectionEnabled else { error = L("Выберите хотя бы одно приложение."); return }
+        command(.configure(services: keys.sorted(), autoFreeze: nil, customVPNEndpoint: nil))
+    }
+
+    func saveDomains(direct: [String], vpn: [String]) {
+        guard let direct = RoutingPreferences.normalize(direct), let vpn = RoutingPreferences.normalize(vpn) else {
+            error = L("Введите домен без ссылки: example.com"); return
+        }
+        if let issue = RoutingPreferences.conflict(direct: direct, vpn: vpn) { error = localizedRoutingIssue(issue); return }
+        command(.routing(directDomains: direct, additionalVPNHosts: vpn))
+    }
+
+    func addDomain(direct: Bool) {
+        let value = direct ? newDirect : newVPN
+        guard let normalized = RoutingPreferences.normalize([value]) else { error = L("Введите домен без ссылки: example.com"); return }
+        let newDirectList = direct ? directDomains + normalized : directDomains
+        let newVPNList = direct ? vpnHosts : vpnHosts + normalized
+        guard RoutingPreferences.conflict(direct: newDirectList, vpn: newVPNList) == nil else {
+            error = RoutingPreferences.conflict(direct: newDirectList, vpn: newVPNList).map(localizedRoutingIssue); return
+        }
+        saveDomains(direct: newDirectList, vpn: newVPNList)
+        if direct { newDirect = "" } else { newVPN = "" }
+    }
+
+    func disable() {
+        let alert = NSAlert()
+        alert.messageText = L("Отключить сетевую защиту?")
+        alert.informativeText = L("Прямые соединения снова станут доступны. Сначала закройте защищаемые приложения.")
+        alert.addButton(withTitle: L("Отмена"))
+        alert.addButton(withTitle: L("Отключить"))
+        if alert.runModal() == .alertSecondButtonReturn { command(.disableGuard) }
+    }
+
+    static func quote(_ value: String) -> String { "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+}
+
+enum AppPage: String, CaseIterable {
+    case overview, protection, application
+    var title: String {
+        switch self {
+        case .overview: return L("Обзор")
+        case .protection: return L("Защита")
+        case .application: return L("Приложение")
+        }
+    }
+}
+
+struct GuardView: View {
+    @StateObject private var model = GuardModel.shared
+    private var statusColor: Color {
+        if model.startupInProgress { return .accentColor }
+        if model.state?.ipGuard?.trafficBlocked == true { return .red }
+        if model.protection == .active, model.ipCheckEnabled, model.ipRefusal != nil { return .orange }
+        switch model.protection {
+        case .active: return Color(nsColor: .systemGreen)
+        case .off, .notInstalled: return .secondary
+        case .needsCheck, .unavailable: return .red
+        case .paused, .vpnMissing: return .orange
+        }
+    }
+    private var subtitle: String {
+        if model.startupInProgress { return L("Проверяем блокировку прямого выхода.") }
+        if model.ipCheckEnabled, model.ipRefusal != nil { return model.ipStatus }
+        switch model.protection {
+        case .active: return L("Прямой выход заблокирован.")
+        case .vpnMissing: return L("Подключите VPN. Прямой выход заблокирован.")
+        case .off: return L("Включите защиту перед запуском приложения.")
+        case .notInstalled: return L("Подключите сетевую защиту.")
+        case .unavailable: return L("Повторите проверку состояния защиты.")
+        case .paused: return L("Возобновите защиту перед работой.")
+        case .needsCheck: return L("Проверьте блокировку прямого выхода.")
+        }
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker(L("Раздел"), selection: $model.page) {
+                ForEach(AppPage.allCases, id: \.self) { page in Text(page.title).tag(page) }
+            }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 20).padding(.vertical, 12)
+            Divider()
+            Group {
+                switch model.page {
+                case .overview: overview
+                case .protection: protectionSettings
+                case .application: applicationSettings
+                }
+            }
+            Divider()
+            HStack {
+                Spacer()
+                Link(L("Вайнберг"), destination: DeveloperInfo.website)
+                Spacer()
+            }.font(.system(size: 11)).padding(.vertical, 10).background(.bar)
+        }
+        .environment(\.locale, Locale(identifier: model.language.rawValue))
+        .frame(minWidth: 620, idealWidth: 660, minHeight: 590, idealHeight: 680)
+    }
+
+    private var overview: some View {
+        Form {
+            Section {
+                HStack(spacing: 14) {
+                    SVGIcon(name: model.protection == .active && (!model.ipCheckEnabled || model.ipRefusal == nil) ? "shield" : model.protection == .off ? "shield-off" : "warning", color: statusColor, size: 42)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(model.statusTitle).font(.system(size: 23, weight: .semibold))
+                        Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    if model.installed, model.state != nil {
+                        Toggle(L("Сетевая защита"), isOn: Binding(
+                            get: { model.state?.isGuardActive == true && model.state?.isPaused != true },
+                            set: { if $0 { model.enable() } else { model.disable() } }
+                        )).labelsHidden().toggleStyle(.switch).disabled(model.busy).accessibilityLabel(L("Сетевая защита"))
+                    }
+                }.padding(.vertical, 8)
+                if model.installed {
+                    HStack(alignment: .center, spacing: 10) {
+                        Picker(L("Приложение для запуска"), selection: $model.selectedApplication) {
+                            ForEach(model.launchApplications) { app in Text(app.name).tag(app.id) }
+                        }.labelsHidden().fixedSize().accessibilityLabel(L("Приложение для запуска"))
+                        Button(L("Открыть")) { model.launchSelectedApplication() }
+                            .buttonStyle(.borderedProminent).disabled(!model.canLaunch || model.busy || model.ipChecking)
+                            .help(model.launchRefusal ?? L("Перед открытием защита проверяется автоматически"))
+                        Button(L("Проверить защиту")) { model.command(.selfTest, verify: true) }
+                            .disabled(model.state?.isGuardActive != true || model.busy)
+                        Spacer(minLength: 0)
+                        if model.busy { ProgressView().controlSize(.small) }
+                    }.controlSize(.large).disabled(model.busy)
+                } else {
+                    Button(L("Подключить защиту")) { model.install() }.buttonStyle(.borderedProminent).disabled(model.busy)
+                }
+                if let reason = model.launchRefusal, !model.busy, model.installed {
+                    Text(reason).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                if let error = model.registrationError ?? model.error {
+                    Text(L(error)).font(.system(size: 12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                }
+                if model.installed, let version = model.state?.helperVersion, version != "1.5" {
+                    Button(L("Обновить защиту")) { model.restartManagedHelper() }.disabled(model.busy)
+                }
+                if model.backgroundApprovalRequired {
+                    Button(L("Разрешить в настройках macOS")) { model.openLoginSettings() }
+                }
+                if model.installed && model.state == nil {
+                    Button(L("Восстановить подключение")) { model.restartManagedHelper() }.disabled(model.busy)
+                }
+            }
+            Section(L("Подключение")) {
+                LabeledContent("VPN", value: model.state == nil ? L("Нет данных") : model.state?.isVPN == true ? L("Подключён") : L("Не подключён"))
+                LabeledContent(L("Прямой выход IPv4"), value: model.state?.isFirewallLive == true && model.state?.leakProbePassed == true ? L("Заблокирован") : L("Не подтверждён"))
+                HStack {
+                    LabeledContent(L("Шлюзы без VPN"), value: model.directDomains.isEmpty ? (model.state == nil ? L("Служба недоступна") : L("Нет")) : model.directDomains.joined(separator: ", "))
+                    Button(L("Изменить")) { model.protectionFocus = "gateway-settings"; model.page = .protection }.buttonStyle(.link)
+                }
+                HStack {
+                    LabeledContent(L("Внешний IP")) {
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text(model.ipReport?.addresses.isEmpty == false ? model.ipReport!.addresses.joined(separator: ", ") : model.state == nil ? L("Служба недоступна") : L("Нет данных"))
+                                .textSelection(.enabled)
+                            if model.ipChecking {
+                                Text(L("Проверяем внешний IP…")).font(.system(size: 11)).foregroundStyle(.secondary)
+                            } else if let report = model.ipReport {
+                                HStack(spacing: 4) {
+                                    Text(report.checkedAt, style: .time)
+                                    if report.verdict != .matched { Text(L("Не подтверждён")) }
+                                }.font(.system(size: 11)).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    Button(L("Обновить")) { Task { await model.checkExternalIP(force: true) } }
+                        .buttonStyle(.link).disabled(model.busy || model.ipChecking || model.state?.ipGuard == nil)
+                }
+                if model.ipCheckEnabled {
+                    HStack {
+                        LabeledContent(L("Сверка IP"), value: model.ipStatus)
+                        Button(L("Настроить")) { model.showIPDetails = true; model.protectionFocus = "ip-settings"; model.page = .protection }.buttonStyle(.link)
+                    }
+                }
+                if let date = model.lastCheckAt { LabeledContent(L("Последняя проверка")) { Text(date, style: .time) } }
+            }
+        }.formStyle(.grouped)
+    }
+
+    private var protectionSettings: some View {
+        ScrollViewReader { proxy in
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(TargetDomains.services, id: \.key) { service in
+                        Toggle(service.key == "Other" ? L("Другие сервисы") : service.key, isOn: Binding(
+                            get: { model.state?.enabledServices.contains(service.key) == true },
+                            set: { model.setService(service.key, enabled: $0) }
+                        )).toggleStyle(.checkbox)
+                            .disabled(model.busy || model.state?.directDomains == nil || (service.key == "Antigravity" && model.state?.supportedServices?.contains("Antigravity") != true))
+                    }
+                }
+                Toggle(L("Браузеры"), isOn: Binding(get: { model.browserProtectionEnabled }, set: { model.setBrowserProtection($0) }))
+                    .toggleStyle(.checkbox).disabled(model.busy || model.state?.browserProtection == nil)
+                if model.browserProtectionEnabled {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L("ИИ-сервисы в браузерах")).font(.system(size: 12, weight: .semibold))
+                        ForEach(TargetDomains.services, id: \.key) { service in
+                            Toggle(service.key == "Other" ? L("Другие сервисы") : service.key, isOn: Binding(
+                                get: { model.state?.browserProtection?.services.contains(service.key) == true },
+                                set: { model.setBrowserService(service.key, enabled: $0) }
+                            )).toggleStyle(.checkbox).disabled(model.busy)
+                        }
+                        Text(L("Профиль добавляет ИИ-адреса в общий фильтр. Остальные вкладки браузера не приостанавливаются."))
+                            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }.padding(.leading, 18)
+                }
+                Toggle(L("Приостанавливать приложения при обрыве VPN"), isOn: Binding(
+                    get: { model.state?.autoFreeze == true },
+                    set: { model.command(.configure(services: nil, autoFreeze: $0, customVPNEndpoint: nil)) }
+                )).disabled(model.busy || model.state == nil)
+            } header: {
+                Text(L("Защищаемые приложения")).id("protection-top")
+            }
+            Section(L("Шлюзы и адреса без VPN")) {
+                if model.state == nil { Text(L("Служба недоступна. Показаны последние сохранённые адреса.")).font(.system(size: 11)).foregroundStyle(.secondary) }
+                domainRows(model.directDomains, direct: true)
+                HStack {
+                    TextField(L("Домен шлюза или сервиса"), text: $model.newDirect).textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(L("Добавить адрес без VPN")).onSubmit { model.addDomain(direct: true) }
+                    addButton(direct: true)
+                }.disabled(model.busy || model.state?.directDomains == nil)
+            }.id("gateway-settings")
+            Section(L("Дополнительные адреса через VPN")) {
+                domainRows(model.vpnHosts, direct: false)
+                HStack {
+                    TextField("api.example.com", text: $model.newVPN).textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(L("Добавить адрес через VPN")).onSubmit { model.addDomain(direct: false) }
+                    addButton(direct: false)
+                }.disabled(model.busy || model.state?.directDomains == nil)
+            }
+            Section {
+                DisclosureGroup(L("Сверка внешнего IP"), isExpanded: $model.showIPDetails) {
+                    ExternalIPSettingsView(model: model).padding(.top, 8)
+                }
+            }.id("ip-settings")
+            Section {
+                DisclosureGroup(L("Технические сведения"), isExpanded: $model.showDiagnostics) {
+                    LabeledContent(L("Интерфейс"), value: model.state?.currentInterface ?? L("Нет данных"))
+                    LabeledContent(L("Правила"), value: String(model.state?.pfRuleCount ?? 0))
+                    LabeledContent(L("Приостановлено процессов"), value: String(model.state?.frozenPIDs.count ?? 0))
+                    Text(L("Исключения не отменяют защиту общих адресов. Маршруты задаются в VPN-клиенте.")).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }.formStyle(.grouped)
+            .onAppear {
+                let focus = model.protectionFocus ?? "protection-top"
+                model.protectionFocus = nil
+                DispatchQueue.main.async { proxy.scrollTo(focus, anchor: .top) }
+            }
+        }
+    }
+
+    private var applicationSettings: some View {
+        Form {
+            Section(L("Интерфейс")) {
+                Picker(L("Язык"), selection: $model.language) {
+                    ForEach(AppLanguage.allCases, id: \.rawValue) { language in Text(language.title).tag(language) }
+                }
+            }
+            Section(L("Запуск")) {
+                Toggle(L("Запускать приложение при входе в macOS"), isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+                    .disabled(model.changingLoginItem)
+                Toggle(L("Запускать свёрнутым в строке меню"), isOn: $model.startMinimized)
+                if model.loginNeedsApproval { Button(L("Разрешить автозагрузку в настройках macOS")) { model.openLoginSettings() } }
+                if let error = model.loginError { Text(error).foregroundStyle(.red) }
+            }
+            Section(L("Уведомления")) {
+                Toggle(L("Уведомления о блокировке и восстановлении"), isOn: Binding(get: { model.notificationsEnabled }, set: { model.setNotifications($0) }))
+                if model.notificationsEnabled {
+                    Button(L("Тестовое уведомление")) {
+                        model.notificationTestResult = nil
+                        Task {
+                            let delivered = await model.notificationManager.sendTest()
+                            model.notificationTestResult = delivered ? L("Доставка в Центр уведомлений подтверждена.") : L("Доставка не подтверждена. Проверьте разрешение уведомлений в macOS.")
+                        }
+                    }
+                }
+                if let result = model.notificationTestResult { Text(result).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let error = model.notificationError { Text(error).foregroundStyle(.red) }
+            }
+            Section(L("При выходе")) {
+                Picker(L("При выходе из приложения"), selection: $model.exitBehavior) {
+                    ForEach(ExitBehavior.allCases, id: \.rawValue) { behavior in Text(L(behavior.title)).tag(behavior) }
+                }
+                Text(L("Закрытие окна оставляет Claude Schleuse в строке меню. Полный выход — Cmd+Q.")).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section { Button(L("О приложении")) { NotificationCenter.default.post(name: .schleuseShowAbout, object: nil) } }
+        }.formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private func domainRows(_ domains: [String], direct: Bool) -> some View {
+        ForEach(domains, id: \.self) { domain in
+            HStack {
+                Text(domain).textSelection(.enabled)
+                Spacer()
+                Button {
+                    model.saveDomains(direct: direct ? model.directDomains.filter { $0 != domain } : model.directDomains,
+                        vpn: direct ? model.vpnHosts : model.vpnHosts.filter { $0 != domain })
+                } label: { SVGIcon(name: "minus", color: .secondary, size: 16) }
+                    .buttonStyle(.borderless).accessibilityLabel(L("Удалить ") + domain).help(L("Удалить адрес"))
+                    .disabled(model.busy || model.state?.directDomains == nil)
+            }
+        }
+    }
+    private func addButton(direct: Bool) -> some View {
+        Button { model.addDomain(direct: direct) } label: { SVGIcon(name: "plus", size: 16) }
+            .accessibilityLabel(direct ? L("Добавить адрес без VPN") : L("Добавить адрес через VPN"))
+            .help(L("Добавить адрес")).disabled((direct ? model.newDirect : model.newVPN).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+}
+
+@main
+struct ClaudeSchleuseApp: App {
+    @NSApplicationDelegateAdaptor(GuardAppDelegate.self) private var appDelegate
+    var body: some Scene {
+        WindowGroup(L("Claude Schleuse")) { GuardView().onAppear { appDelegate.prepareInitialPresentation() } }
+            .defaultSize(width: 620, height: 660)
+            .commands {
+                CommandGroup(replacing: .appInfo) {
+                    Button(L("О приложении")) { appDelegate.showAbout() }
+                }
+            }
+    }
+}
