@@ -29,12 +29,6 @@ final class GuardModel: ObservableObject {
     @Published var newVPN = ""
     @Published var lastCheckAt: Date?
     @Published var startupInProgress = false
-    @Published var selectedAccessApplication = "Claude"
-    @Published var accessReview: AccessReviewSettings = {
-        guard let data = UserDefaults.standard.data(forKey: "accessReview"),
-              let settings = try? JSONDecoder().decode(AccessReviewSettings.self, from: data) else { return .init() }
-        return settings
-    }() { didSet { saveAccessReview() } }
     @Published var launchAtLogin = false
     @Published var loginNeedsApproval = false
     @Published var changingLoginItem = false
@@ -209,7 +203,6 @@ final class GuardModel: ObservableObject {
     func launchSelectedApplication() {
         guard !busy, !preview else { return }
         if let reason = managementRefusal { error = reason; return }
-        if let reason = accessLaunchRefusal { error = reason; page = .access; return }
         busy = true; error = nil; verifiedAt = nil
         let target = launchTarget
         Task {
@@ -227,9 +220,6 @@ final class GuardModel: ObservableObject {
                 error = reason; busy = false; return
             }
             guard let path = target.path else { error = L("Приложение не установлено."); busy = false; return }
-            guard !accessReview.needsReview(application: target.id, revision: applicationRevision(target)) else {
-                error = L("Проверьте разрешения выбранного приложения в разделе «Доступ»."); busy = false; page = .access; return
-            }
             let app = URL(fileURLWithPath: path)
             let configuration = NSWorkspace.OpenConfiguration()
             NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, failure in
@@ -294,12 +284,11 @@ final class GuardModel: ObservableObject {
 }
 
 enum AppPage: String, CaseIterable {
-    case overview, protection, access, application
+    case overview, protection, application
     var title: String {
         switch self {
         case .overview: return L("Обзор")
         case .protection: return L("Защита")
-        case .access: return L("Доступ")
         case .application: return L("Приложение")
         }
     }
@@ -341,7 +330,6 @@ struct GuardView: View {
                 switch model.page {
                 case .overview: overview
                 case .protection: protectionSettings
-                case .access: AccessReviewSettingsView(model: model)
                 case .application: applicationSettings
                 }
             }

@@ -85,7 +85,7 @@ extension GuardModel {
     var launchRefusal: String? {
         if let reason = managementRefusal { return reason }
         if let reason = LaunchReadiness.preflightRefusal(state: state, installed: installed, service: launchTarget.service) { return L(reason) }
-        return ipRefusal ?? accessLaunchRefusal
+        return ipRefusal
     }
     func adoptIPState(_ state: SchleuseState?) {
         guard let ip = state?.ipGuard else { return }

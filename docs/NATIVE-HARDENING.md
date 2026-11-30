@@ -1,8 +1,9 @@
 # Native hardening — development branch
 
-This is work in progress after the local rollback checkpoint
-`working-1.5-before-native-isolation` (`2d601d0`). It is not the published preview
-and has not replaced the installed application.
+Local development after the rollback checkpoint
+`working-1.5-before-native-isolation` (`2d601d0`). These changes have not been
+published to GitHub. Build 18 was installed locally; build 19 removes the manual
+permission checklist and its launch gate.
 
 ## Management boundary
 
@@ -27,27 +28,25 @@ Accessibility permissions remains outside this protection.
 The pin changes on each build. GUI and helper must be updated together. The
 helper advertises management authorization version 1; the new GUI refuses
 management and launch through a legacy helper until it is updated.
-The installer, updater and rollback path must be exercised on a disposable Mac before
-updating a working installation. This is not a complete agent isolation boundary:
+The installer, updater and rollback path still need disposable-host lifecycle
+coverage for this authorization change. This is not a complete agent isolation boundary:
 unrestricted Accessibility/Automation, root, an already compromised trusted GUI,
 and tools running with unrestricted user permissions remain outside this change.
 
-## Optional access review
+## Available automatic protections
 
-Access is a separate section, disabled by default, with an independent application
-selection and an explicit action to copy network selections. Changing it never
-changes PF profiles. macOS permission reviews are marked as **user reviewed**;
-Schleuse does not claim to inspect or revoke other apps' TCC permissions.
+The UI contains Overview, Protection and Application. Network filtering, optional
+external IP verification, VPN-loss process suspension, and optional notifications
+remain the actual automatic mechanisms. Their existing configuration is retained.
+Launch still requires the selected service's network readiness, a successful
+firewall probe and, when enabled, external IP verification.
 
-When enabled for an app, opening through Schleuse requires a completed checklist.
-App metadata changes invalidate that review. This is a reminder and launch gate,
-not a security credential, automatic permission attestation, or a filesystem
-sandbox. Finder, other launchers and already running apps are unaffected. Review
-preferences are user-owned and must not be treated as tamper-resistant.
-
-Full access limited to one folder is explicitly shown as unavailable. A Developer
-ID/Endpoint Security component is deferred by the user's choice. No TCC database
-edits, signature changes to Claude, global privacy changes or VM setup are made.
+The manual permission checklist was removed: it did not enforce restrictions.
+Earlier user-owned `accessReview` preferences are ignored and cannot block launch.
+There are no controls claiming to deny location, camera, microphone, screen
+recording, local network, or disk access to another app. No TCC database edits,
+signature changes to Claude, global privacy changes or VM setup are made. A
+Developer ID/Endpoint Security component and the VM mode remain deferred.
 
 ## Validation before installation
 
@@ -57,17 +56,15 @@ edits, signature changes to Claude, global privacy changes or VM setup are made.
 - Isolated maintenance tests, signing and package checks.
 - Disposable-host install/update/rollback/removal, including direct raw IPC from
   an untrusted same-user process. The lifecycle script remains explicitly opt-in.
-- Visual check of the Access section in RU and EN using a separate preview bundle.
-- Live GUI/helper pairing and permission prompts still require a safe installation
-  test; passing isolated tests does not claim these have occurred.
+- Visual check that the manual Access section is absent and network settings remain.
+- Build 18 installed with one administrator request, preserved configuration,
+  rejected untrusted raw IPC, and accepted a GUI external IP check. Disposable-host
+  rollback/removal and disruptive network checks were not performed by that update.
 
 Network disconnect, IPv6, sleep, reboot and fast-user-switching scenarios remain
 subject to the live validation matrix. Full native filesystem isolation and the
 later optional VM mode are not implemented by these changes.
 
-Local candidate validation: 65 Swift tests and 12 isolated maintenance tests
-passed. Build 18 passed deep/strict signature verification, management identity
-inspection and a non-root CLI refusal check. The Access section was inspected in
-Russian and English in a separate preview bundle with no service mutations. The
-installed app and root service were not replaced; the disposable-host lifecycle
-and installed GUI/helper pairing checks above remain pending for this candidate.
+Build 18 validation: 65 Swift tests and 12 isolated maintenance tests passed.
+The two tests solely for the removed manual checklist were removed with that
+feature. Existing management authorization and network regression tests remain.
