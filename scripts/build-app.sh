@@ -25,28 +25,6 @@ mkdir -p "$APP/Contents/Library/LaunchAgents"
 /usr/bin/ditto assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 /usr/bin/ditto LICENSE "$APP/Contents/Resources/LICENSE"
 /usr/bin/ditto THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/THIRD_PARTY_NOTICES.md"
-# Virtualization runs in a separate, unprivileged nested app. The firewall GUI
-# and root service do not acquire the virtualization entitlement.
-VM_APP="$APP/Contents/Applications/Claude Schleuse.app"
-mkdir -p "$VM_APP/Contents/MacOS" "$VM_APP/Contents/Resources"
-/usr/bin/ditto "$BIN/ClaudeSchleuseVM" "$VM_APP/Contents/MacOS/ClaudeSchleuseVM"
-/usr/bin/ditto assets/AppIcon.icns "$VM_APP/Contents/Resources/AppIcon.icns"
-python3 - "$VM_APP" <<'PY'
-from pathlib import Path
-import plistlib,sys
-p=Path(sys.argv[1])/'Contents/Info.plist'
-p.write_bytes(plistlib.dumps({
- 'CFBundleIdentifier':'com.vainberg.claude-schleuse.vm',
- 'CFBundleName':'Claude Schleuse','CFBundleDisplayName':'Claude Schleuse',
- 'CFBundleExecutable':'ClaudeSchleuseVM','CFBundlePackageType':'APPL',
- 'CFBundleIconFile':'AppIcon.icns','CFBundleShortVersionString':'1.5','CFBundleVersion':'22',
- 'LSMinimumSystemVersion':'13.0','NSHighResolutionCapable':True,
- 'CFBundleDocumentTypes':[{'CFBundleTypeName':'Claude Schleuse Workspace','CFBundleTypeRole':'Editor','LSItemContentTypes':['com.vainberg.claude-schleuse.workspace']}],
- 'UTExportedTypeDeclarations':[{'UTTypeIdentifier':'com.vainberg.claude-schleuse.workspace','UTTypeConformsTo':['com.apple.package'],'UTTypeTagSpecification':{'public.filename-extension':['schleusevm']}}]
-}))
-PY
-/usr/bin/strip -S "$VM_APP/Contents/MacOS/ClaudeSchleuseVM"
-/usr/bin/codesign --force --sign - --options runtime --entitlements assets/vm.entitlements.plist "$VM_APP"
 python3 - "$APP" <<'PY'
 from pathlib import Path
 import plistlib,sys
@@ -55,7 +33,7 @@ p.write_bytes(plistlib.dumps({
  'CFBundleIdentifier':'com.vainberg.claude-schleuse.app',
  'CFBundleName':'Claude Schleuse','CFBundleDisplayName':'Claude Schleuse',
  'CFBundleIconFile':'AppIcon.icns','CFBundleExecutable':'ClaudeSchleuse','CFBundlePackageType':'APPL',
- 'CFBundleShortVersionString':'1.5','CFBundleVersion':'22',
+ 'CFBundleShortVersionString':'1.5','CFBundleVersion':'23',
  'LSMinimumSystemVersion':'13.0','NSHighResolutionCapable':True,
  'NSHumanReadableCopyright':''
 }))
@@ -66,7 +44,7 @@ done
 for exe in claude-schleuse claude-schleuse-daemon claude-schleuse-login; do
     /usr/bin/codesign --force --sign - "$APP/Contents/MacOS/$exe"
 done
-/usr/bin/codesign --force --sign - --options runtime "$APP"
+/usr/bin/codesign --force --sign - --options runtime --entitlements assets/vm.entitlements.plist "$APP"
 /usr/bin/codesign --verify --deep --strict "$APP"
 # Refuse a package whose GUI cannot be pinned by the privileged installer.
 "$APP/Contents/MacOS/claude-schleuse" management-identity "$APP" >/dev/null

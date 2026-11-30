@@ -143,6 +143,17 @@ final class GuardAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        #if arch(arm64)
+        let workspace = VMController.shared
+        if workspace.running || workspace.busy {
+            let alert = NSAlert()
+            alert.messageText = L("Виртуальная среда ещё работает")
+            alert.informativeText = L("Сначала завершите гостевую macOS или дождитесь окончания операции.")
+            alert.addButton(withTitle: L("ОК"))
+            alert.runModal()
+            return .terminateCancel
+        }
+        #endif
         let model = GuardModel.shared
         guard !decidingExit, !model.busy else { return .terminateCancel }
         let event = NSAppleEventManager.shared().currentAppleEvent

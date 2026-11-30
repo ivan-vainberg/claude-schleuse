@@ -1,9 +1,6 @@
 import Foundation
-func VML(_ key: String) -> String {
-    let language = UserDefaults(suiteName: "com.vainberg.claude-schleuse.app")?.string(forKey: "appLanguage") ?? "ru"
-    return language == "en" ? (VMEnglish.values[key] ?? key) : key
-}
-private enum VMEnglish {
+func VML(_ key: String) -> String { L(key) }
+enum VMEnglish {
     static let values = [
         "Образ скачивается": "Restore image downloading",
         "Виртуальная среда": "Virtual workspace", "Для гостевой macOS нужен Mac с Apple silicon.": "A macOS guest requires an Apple silicon Mac.",

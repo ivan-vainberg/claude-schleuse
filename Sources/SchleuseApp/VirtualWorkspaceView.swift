@@ -1,34 +1,104 @@
 import AppKit
 import SwiftUI
 import SchleuseVMCore
+@preconcurrency import Virtualization
 
+#if arch(arm64)
 struct VirtualWorkspaceView: View {
-    @ObservedObject var model: GuardModel
+    @StateObject private var model = VMController.shared
     var body: some View {
-        Form {
-            Section(L("Виртуальная среда")) {
-                Text(L("Отдельная macOS для ИИ-приложений и проектов."))
-                LabeledContent(L("Папка среды"), value: VMPreferences.directory.path).textSelection(.enabled)
-                LabeledContent(L("Язык гостевой macOS"), value: "English")
-                Button(L("Открыть виртуальную среду")) {
-                    let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Applications/Claude Schleuse.app")
-                    model.workspaceError = nil
-                    guard FileManager.default.fileExists(atPath: url.path) else { model.workspaceError = L("Компонент виртуальной среды отсутствует."); return }
-                    NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, failure in
-                        if let failure { Task { @MainActor in model.workspaceError = failure.localizedDescription } }
+        VStack(spacing: 0) {
+            HStack {
+                Text(VML("Виртуальная среда")).font(.headline)
+                Spacer()
+                if model.running {
+                    Text(VML(model.plan.network == .disconnected ? "Без сети" : "Интернет · NAT")).foregroundStyle(.secondary)
+                    Button(VML(model.paused ? "Продолжить" : "Пауза")) { model.pauseOrResume() }.disabled(model.busy)
+                    Button(VML("Завершить macOS")) { model.requestShutdown() }.disabled(model.busy || model.paused)
+                    Menu(VML("Ещё")) { Button(VML("Принудительно выключить")) { model.forceStop() } }.disabled(model.busy)
+                } else {
+                    Button(VML("Открыть среду…")) { model.openWorkspace() }.disabled(model.busy)
+                    if model.workspace != nil { Button(VML("Новая среда")) { model.newWorkspace() }.disabled(model.busy) }
+                }
+            }.padding(14)
+            Divider()
+            if model.running, let machine = model.virtualMachine {
+                GuestDisplay(machine: machine).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Form {
+                    if !model.supported { Text(VML("Виртуализация недоступна на этом Mac.")).foregroundStyle(.red) }
+                    Section(VML("Хранилище")) {
+                        LabeledContent(VML("Папка для новых сред")) {
+                            Text(model.directory).textSelection(.enabled).lineLimit(2).truncationMode(.middle).foregroundStyle(.secondary)
+                            Button(VML("Выбрать…")) { model.chooseDirectory() }.disabled(model.busy || model.workspace != nil)
+                        }
+                        if let workspace = model.workspace { LabeledContent(VML("Текущая среда"), value: workspace.path).textSelection(.enabled).lineLimit(2).truncationMode(.middle) }
                     }
-                }.buttonStyle(.borderedProminent)
-                Text(L("Гостевые приложения, VPN и рабочие файлы находятся внутри этой системы."))
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    Section(VML("Параметры среды")) {
+                        Stepper("CPU: \(model.plan.cpuCount)", value: $model.plan.cpuCount, in: 2...max(2, min(16, ProcessInfo.processInfo.processorCount - 2)))
+                        Stepper(VML("Память") + ": \(model.plan.memoryGiB) GiB", value: $model.plan.memoryGiB, in: 4...max(4, Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824) - 4))
+                        Stepper(VML("Виртуальный диск") + ": \(model.plan.diskGiB) GiB", value: $model.plan.diskGiB, in: 64...512, step: 16).disabled(model.workspace != nil)
+                        LabeledContent(VML("Язык гостевой macOS"), value: "English")
+                        Picker(VML("Сеть гостя"), selection: $model.plan.network) {
+                            Text(VML("Без сети")).tag(VMNetworkMode.disconnected)
+                            Text(VML("Интернет · NAT")).tag(VMNetworkMode.nat)
+                        }
+                        if model.plan.network == .nat {
+                            Text(VML("NAT даёт доступ в Интернет и локальную сеть. VPN и защиту ИИ-сервисов настройте внутри гостевой macOS."))
+                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                    }.disabled(model.busy)
+                    if model.manifest?.phase != .ready {
+                        Section(VML("Установка macOS")) {
+                            LabeledContent(VML("Образ"), value: model.imageVersion.isEmpty ? VML("Не выбран") : model.imageVersion)
+                            if let bytes = model.incomingImageBytes {
+                                Text(VML("Образ скачивается") + ": " + ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+                                    .foregroundStyle(.secondary)
+                            }
+                            HStack {
+                                Button(VML("Выбрать IPSW…")) { model.selectImage() }
+                                Button(VML("Скачать с Apple")) { model.fetchImage() }.disabled(model.incomingImageBytes != nil)
+                                Spacer()
+                                Button(VML("Создать и установить")) { model.createAndInstall() }
+                                    .buttonStyle(.borderedProminent).disabled(model.imageURL == nil || !model.supported)
+                            }.disabled(model.busy)
+                        }
+                    } else if model.manifest?.phase == .ready {
+                        Button(VML("Запустить среду")) { model.start() }.buttonStyle(.borderedProminent).disabled(model.busy)
+                    }
+                    if model.manifest?.phase == .failed {
+                        Text(VML("Установка не завершена. Файлы сохранены; можно создать новую среду.")).foregroundStyle(.secondary)
+                    }
+                    if model.busy {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(model.status)
+                            if let progress = model.progress { ProgressView(value: progress).progressViewStyle(.linear) }
+                            else { ProgressView().controlSize(.small) }
+                            if model.downloading { Button(VML("Отменить скачивание")) { model.cancelDownload() } }
+                        }
+                    } else if !model.status.isEmpty { Text(model.status).foregroundStyle(.secondary) }
+                    if let error = model.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+                    Text(VML("Общие папки, буфер обмена, камера, микрофон и физические диски не передаются в среду."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }.formStyle(.grouped)
             }
-            Section(L("Изоляция")) {
-                LabeledContent(L("Общие папки"), value: L("Не подключены"))
-                LabeledContent(L("Общий буфер обмена"), value: L("Не подключён"))
-                LabeledContent(L("Камера и микрофон"), value: L("Не передаются"))
-                Text(L("Сеть новой среды выключена. NAT можно включить отдельно в её настройках."))
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            if let error = model.workspaceError { Text(error).foregroundStyle(.red) }
-        }.formStyle(.grouped)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
+struct GuestDisplay: NSViewRepresentable {
+    let machine: VZVirtualMachine
+    func makeNSView(context: Context) -> VZVirtualMachineView {
+        let view = VZVirtualMachineView(); view.virtualMachine = machine; view.capturesSystemKeys = false
+        if #available(macOS 14, *) { view.automaticallyReconfiguresDisplay = true }
+        return view
+    }
+    func updateNSView(_ view: VZVirtualMachineView, context: Context) { view.virtualMachine = machine }
+}
+#else
+struct VirtualWorkspaceView: View {
+    var body: some View {
+        Text(L("Для гостевой macOS нужен Mac с Apple silicon.")).padding(30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+#endif

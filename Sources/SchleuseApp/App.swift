@@ -21,7 +21,6 @@ final class GuardModel: ObservableObject {
     @Published var busy = false
     @Published var message = ""
     @Published var error: String?
-    @Published var workspaceError: String?
     @Published var verifiedAt: Date?
     @Published var endpoint = ""
     @Published var showDetails = false
@@ -345,7 +344,7 @@ struct GuardView: View {
                 case .overview: overview
                 case .protection: protectionSettings
                 case .permissions: PermissionAuditView(model: model)
-                case .workspace: VirtualWorkspaceView(model: model)
+                case .workspace: VirtualWorkspaceView()
                 case .application: applicationSettings
                 }
             }

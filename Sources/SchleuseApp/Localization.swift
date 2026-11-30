@@ -7,7 +7,7 @@ enum AppLanguage: String, CaseIterable {
 
 func L(_ key: String) -> String {
     guard UserDefaults.standard.string(forKey: "appLanguage") == "en" else { return key }
-    return EnglishStrings.values[key] ?? key
+    return EnglishStrings.values[key] ?? VMEnglish.values[key] ?? key
 }
 
 private enum EnglishStrings {

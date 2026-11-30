@@ -1,17 +1,20 @@
 # Virtual workspace — local preview
 
-The optional Workspace page opens an unprivileged nested application, also named
-Claude Schleuse. Its separate bundle identifier keeps VM preferences and
-privileges distinct from the firewall GUI. Only this component receives
-`com.apple.security.virtualization`. There is no additional launch daemon, login
-job, third-party virtualizer, service subscription or model API dependency.
+The optional Workspace page contains setup, installation, controls and the guest
+display inside the main Claude Schleuse window. There is one GUI application,
+one Dock icon and one menu-bar item. Switching sections keeps the guest running;
+closing the window keeps it available from the menu bar. The GUI receives
+`com.apple.security.virtualization`; the privileged network helper does not.
+Existing VM preferences and disk packages are reused. There is no additional
+launch daemon, login job, third-party virtualizer, service subscription or model
+API dependency.
 
 The previous working native app is tagged `working-1.5.21-before-vm`. VM work is
 on `codex/virtual-workspace`; it is not published to GitHub.
 
 ## Storage and lifecycle
 
-Choose a storage directory in the workspace window. Installers are kept below
+Choose a storage directory on the Workspace page. Installers are kept below
 `Installers`; each machine is a unique `Machines/<UUID>.schleusevm` package.
 Nothing formats or attaches the host's physical volume. Existing files are not
 overwritten. A disconnected external volume causes an error rather than creating

@@ -4,8 +4,8 @@
 set -euo pipefail
 umask 077
 [[ $(id -u) == 0 ]] || exit 1
-if /usr/bin/pgrep -f '^/Applications/Claude Schleuse.app/Contents/Applications/Claude Schleuse.app/Contents/MacOS/ClaudeSchleuseVM( |$)' >/dev/null; then
-    echo 'Close the Claude Schleuse workspace before updating. The guest was not stopped.' >&2
+if /usr/bin/pgrep -f '^/Applications/Claude Schleuse.app/Contents/(MacOS/ClaudeSchleuse|Applications/Claude Schleuse.app/Contents/MacOS/ClaudeSchleuseVM)( |$)' >/dev/null; then
+    echo 'Close Claude Schleuse before updating. No guest was stopped.' >&2
     exit 5
 fi
 SOURCE=${1:?Built application required}
