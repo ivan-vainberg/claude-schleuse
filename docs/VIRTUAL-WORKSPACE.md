@@ -14,7 +14,10 @@ on `codex/virtual-workspace`; it is not published to GitHub.
 
 ## Storage and lifecycle
 
-Choose a storage directory on the Workspace page. Installers are kept below
+Choose a storage directory on the Workspace page using the native macOS folder
+picker. The selection is saved as a bookmark. Startup and download polling read
+external files on background tasks; an absent privacy prompt cannot block the
+main interface. Folder access can be selected again while a previous read waits. Installers are kept below
 `Installers`; each machine is a unique `Machines/<UUID>.schleusevm` package.
 Nothing formats or attaches the host's physical volume. Existing files are not
 overwritten. A disconnected external volume causes an error rather than creating

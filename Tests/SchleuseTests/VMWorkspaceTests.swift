@@ -8,6 +8,14 @@ private func vmTestDirectory() throws -> URL {
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
     return url
 }
+@Test func VMFolderSelectionDoesNotAuthorizeAdjacentPaths() {
+    let folder = URL(fileURLWithPath: "/Volumes/test/ai")
+    #expect(VMStorage.isWithin(folder, directory: folder))
+    #expect(VMStorage.isWithin(folder.appendingPathComponent("Machines/guest.schleusevm"), directory: folder))
+    #expect(!VMStorage.isWithin(URL(fileURLWithPath: "/Volumes/test/ai-private/secret"), directory: folder))
+    #expect(!VMStorage.isWithin(URL(fileURLWithPath: "/Volumes/test/ai/../private/secret"), directory: folder))
+    #expect(!VMStorage.isWithin(URL(string: "https://example.com/ai")!, directory: folder))
+}
 @Test func VMResourcesLeaveMemoryForHostAndStartOffline() throws {
     let plan = VMPlan()
     try plan.validate(hostMemory: 16 * 1_073_741_824, hostCPUs: 10)

@@ -51,6 +51,14 @@ public enum VMPreferences {
     }
 }
 public enum VMStorage {
+    /// Lexical boundary check before any I/O; a similarly named sibling is not
+    /// covered by the user's folder selection.
+    public static func isWithin(_ file: URL, directory: URL) -> Bool {
+        guard file.isFileURL, directory.isFileURL else { return false }
+        let root = directory.standardizedFileURL.path
+        let path = file.standardizedFileURL.path
+        return path == root || path.hasPrefix(root == "/" ? root : root + "/")
+    }
     public static let manifestName = "Workspace.json"
     public static let diskName = "Disk.img"
     public static let hardwareName = "HardwareModel.dat"
@@ -128,9 +136,12 @@ public enum VMRestoreSource {
 public final class VMWorkspaceLease {
     private let fd: Int32
     public init(bundle: URL) throws {
-        fd = open(bundle.appendingPathComponent(".machine.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw VMStorageError.invalidWorkspace }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); throw VMStorageError.busy }
+        let descriptor = open(bundle.appendingPathComponent(".machine.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw VMStorageError.invalidWorkspace }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { close(descriptor); throw VMStorageError.busy }
+        // Transfer ownership only after all throwing checks. A failed fully
+        // initialized class is deinitialized; it must not close this fd twice.
+        fd = descriptor
     }
     deinit { flock(fd, LOCK_UN); close(fd) }
 }

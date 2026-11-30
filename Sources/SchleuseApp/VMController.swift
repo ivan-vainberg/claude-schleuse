@@ -21,6 +21,12 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     @Published var status = ""
     @Published var error: String?
     @Published var incomingImageBytes: UInt64?
+    @Published var storageReady = false
+    @Published var loadingStorage = false
+    private var storageGeneration = 0
+    @Published private(set) var checkingImage = false
+    private var storageAccessURL: URL?
+    private var storageAccessStarted = false
     let supported = VZVirtualMachine.isSupported
     private var image: VZMacOSRestoreImage?
     private var installer: VZMacOSInstaller?
@@ -32,35 +38,102 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
 
     override init() {
         super.init()
-        if let saved = VMPreferences.defaults.string(forKey: "lastWorkspace"),
-           let value = try? VMStorage.read(from: URL(fileURLWithPath: saved)) {
-            workspace = URL(fileURLWithPath: saved); manifest = value; plan = value.plan
+        // Never touch a removable volume during view creation. A pending macOS
+        // privacy decision can block open(2) indefinitely.
+        if let bookmark = VMPreferences.defaults.data(forKey: "storageBookmark") {
+            Task { await restoreStorage(bookmark) }
         }
-        checkIncomingImage()
         imageTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkIncomingImage() }
         }
     }
-    private func checkIncomingImage() {
-        guard !busy, imageURL == nil, let saved = VMPreferences.defaults.string(forKey: "restoreImage") else { return }
-        if FileManager.default.fileExists(atPath: saved) { Task { await loadImage(URL(fileURLWithPath: saved)) }; incomingImageBytes = nil }
-        else {
-            incomingImageBytes = (try? FileManager.default.attributesOfItem(atPath: saved + ".download")[.size] as? NSNumber)?.uint64Value
-            let progressFile = URL(fileURLWithPath: saved + ".progress.json")
-            if (try? VMStorage.requireFile(progressFile, maximumBytes: 4096)) != nil,
-               let data = try? Data(contentsOf: progressFile),
-               let state = try? JSONDecoder().decode(ExternalImageProgress.self, from: data), state.total > 0,
-               state.total <= 137_438_953_472, state.received <= state.total {
-                incomingImageBytes = max(incomingImageBytes ?? 0, state.received)
+    private func restoreStorage(_ bookmark: Data) async {
+        storageGeneration += 1
+        let generation = storageGeneration
+        loadingStorage = true
+        defer { if generation == storageGeneration { loadingStorage = false } }
+        do {
+            let url = try await Task.detached(priority: .utility) {
+                var stale = false
+                return try URL(resolvingBookmarkData: bookmark, options: [.withoutUI], bookmarkDataIsStale: &stale)
+            }.value
+            guard generation == storageGeneration, url.standardizedFileURL.path == URL(fileURLWithPath: directory).standardizedFileURL.path else { return }
+            await useStorage(url, generation: generation)
+        } catch { if generation == storageGeneration { self.error = VML("Выберите папку среды, чтобы восстановить доступ.") } }
+    }
+    private func useStorage(_ url: URL, generation: Int) async {
+        if storageAccessStarted { storageAccessURL?.stopAccessingSecurityScopedResource() }
+        storageAccessURL = url
+        storageAccessStarted = url.startAccessingSecurityScopedResource()
+        directory = url.path
+        VMPreferences.defaults.set(directory, forKey: "storageDirectory")
+        let saved = VMPreferences.defaults.string(forKey: "lastWorkspace")
+        do {
+            let loaded: VMManifest? = try await Task.detached(priority: .utility) {
+                guard let saved, VMStorage.isWithin(URL(fileURLWithPath: saved), directory: url) else { return nil }
+                return try VMStorage.read(from: URL(fileURLWithPath: saved))
+            }.value
+            guard generation == storageGeneration else { return }
+            if let loaded, let saved {
+                workspace = URL(fileURLWithPath: saved); manifest = loaded; plan = loaded.plan
             }
+            storageReady = true
+            checkIncomingImage()
+        } catch {
+            guard generation == storageGeneration else { return }
+            storageReady = false
+            self.error = VML("Не удалось открыть папку среды. Выберите её ещё раз.")
         }
+    }
+    private func checkIncomingImage() {
+        guard storageReady, !busy, !checkingImage, imageURL == nil,
+              let saved = VMPreferences.defaults.string(forKey: "restoreImage"),
+              VMStorage.isWithin(URL(fileURLWithPath: saved), directory: URL(fileURLWithPath: directory)) else { return }
+        checkingImage = true
+        let generation = storageGeneration
+        Task {
+            let result = await Task.detached(priority: .utility) { Self.pollImage(at: saved) }.value
+            checkingImage = false
+            guard generation == storageGeneration, !busy, imageURL == nil else { return }
+            incomingImageBytes = result.bytes
+            if result.ready { await loadImage(URL(fileURLWithPath: saved)) }
+        }
+    }
+    nonisolated private static func pollImage(at saved: String) -> (ready: Bool, bytes: UInt64?) {
+        if FileManager.default.fileExists(atPath: saved) { return (true, nil) }
+        var bytes = (try? FileManager.default.attributesOfItem(atPath: saved + ".download")[.size] as? NSNumber)?.uint64Value
+        let progressFile = URL(fileURLWithPath: saved + ".progress.json")
+        if (try? VMStorage.requireFile(progressFile, maximumBytes: 4096)) != nil,
+           let data = try? Data(contentsOf: progressFile),
+           let state = try? JSONDecoder().decode(ExternalImageProgress.self, from: data), state.total > 0,
+           state.total <= 137_438_953_472, state.received <= state.total {
+            bytes = max(bytes ?? 0, state.received)
+        }
+        return (false, bytes)
     }
     func chooseDirectory() {
         guard !busy, !running else { return }
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url {
-            directory = url.path; VMPreferences.defaults.set(directory, forKey: "storageDirectory")
+        panel.message = VML("Выберите папку для виртуальной среды.")
+        panel.prompt = VML("Открыть папку")
+        panel.directoryURL = URL(fileURLWithPath: directory, isDirectory: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        storageGeneration += 1
+        let generation = storageGeneration
+        loadingStorage = true; error = nil; storageReady = false
+        Task {
+            defer { if generation == storageGeneration { loadingStorage = false } }
+            // Ordinary bookmarks preserve the user's file-picker selection. No
+            // broad disk permission or private TCC manipulation is requested.
+            let bookmark = try? await Task.detached(priority: .utility) {
+                try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+            }.value
+            guard generation == storageGeneration else { return }
+            if let bookmark { VMPreferences.defaults.set(bookmark, forKey: "storageBookmark") }
+            else { VMPreferences.defaults.removeObject(forKey: "storageBookmark") }
+            workspace = nil; manifest = nil
+            await useStorage(url, generation: generation)
         }
     }
     func selectImage() {
@@ -73,7 +146,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
         guard !busy else { return }; busy = true; error = nil
         defer { busy = false }
         do {
-            try VMStorage.requireFile(url)
+            try await Task.detached(priority: .utility) { try VMStorage.requireFile(url) }.value
             let loaded = try await VZMacOSRestoreImage.image(from: url)
             guard loaded.mostFeaturefulSupportedConfiguration != nil else { throw VMStorageError.invalidResources }
             image = loaded; imageURL = url
@@ -84,7 +157,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
         } catch { self.error = error.localizedDescription }
     }
     func fetchImage() {
-        guard !busy, incomingImageBytes == nil else { return }; busy = true; error = nil; status = VML("Получаем образ Apple…")
+        guard storageReady, !loadingStorage, !checkingImage, !busy, incomingImageBytes == nil else { return }; busy = true; error = nil; status = VML("Получаем образ Apple…")
         Task {
             do {
                 let latest = try await VZMacOSRestoreImage.latestSupported
@@ -114,7 +187,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     func cancelDownload() { download?.cancel() }
     var downloading: Bool { download != nil }
     func createAndInstall() {
-        guard !busy, !running, manifest?.phase != .ready, let image, let imageURL,
+        guard storageReady, !loadingStorage, !busy, !running, manifest?.phase != .ready, let image, let imageURL,
               let requirements = image.mostFeaturefulSupportedConfiguration else { return }
         busy = true; error = nil; progress = 0; status = VML("Создаём виртуальный диск…")
         let selectedPlan = plan
@@ -159,24 +232,32 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
         }
     }
     func openWorkspace() {
-        guard !busy, !running else { return }
+        guard !busy, !running, !loadingStorage else { return }
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = true; panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
+            loadingStorage = true
+            Task {
+            defer { loadingStorage = false }
             do {
-                let value = try VMStorage.read(from: url); try VMStorage.validateFiles(in: url, manifest: value)
+                let value = try await Task.detached(priority: .utility) {
+                    let value = try VMStorage.read(from: url)
+                    try VMStorage.validateFiles(in: url, manifest: value)
+                    return value
+                }.value
                 guard value.phase == .ready else { throw VMStorageError.invalidWorkspace }
-                workspace = url; manifest = value; plan = value.plan; error = nil; status = ""
+                workspace = url; manifest = value; plan = value.plan; error = nil; status = ""; storageReady = true
                 VMPreferences.defaults.set(url.path, forKey: "lastWorkspace")
             } catch { self.error = error.localizedDescription }
+            }
         }
     }
     func newWorkspace() {
-        guard !busy, !running else { return }
+        guard !busy, !running, !loadingStorage else { return }
         workspace = nil; manifest = nil; status = ""; error = nil
         VMPreferences.defaults.removeObject(forKey: "lastWorkspace")
     }
     func start() {
-        guard !busy, !running, let workspace, var value = manifest, value.phase == .ready else { return }
+        guard storageReady, !loadingStorage, !busy, !running, let workspace, var value = manifest, value.phase == .ready else { return }
         busy = true; error = nil
         Task {
             do {

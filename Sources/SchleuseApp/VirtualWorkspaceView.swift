@@ -17,8 +17,8 @@ struct VirtualWorkspaceView: View {
                     Button(VML("Завершить macOS")) { model.requestShutdown() }.disabled(model.busy || model.paused)
                     Menu(VML("Ещё")) { Button(VML("Принудительно выключить")) { model.forceStop() } }.disabled(model.busy)
                 } else {
-                    Button(VML("Открыть среду…")) { model.openWorkspace() }.disabled(model.busy)
-                    if model.workspace != nil { Button(VML("Новая среда")) { model.newWorkspace() }.disabled(model.busy) }
+                    Button(VML("Открыть среду…")) { model.openWorkspace() }.disabled(model.busy || model.loadingStorage)
+                    if model.workspace != nil { Button(VML("Новая среда")) { model.newWorkspace() }.disabled(model.busy || model.loadingStorage) }
                 }
             }.padding(14)
             Divider()
@@ -26,11 +26,19 @@ struct VirtualWorkspaceView: View {
                 GuestDisplay(machine: machine).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Form {
+                    if !model.storageReady {
+                        Section {
+                            Text(VML("Откройте папку среды через окно выбора macOS."))
+                            Button(VML("Открыть папку среды…")) { model.chooseDirectory() }
+                                .buttonStyle(.borderedProminent).disabled(model.busy)
+                            if model.loadingStorage { ProgressView().controlSize(.small) }
+                        }
+                    }
                     if !model.supported { Text(VML("Виртуализация недоступна на этом Mac.")).foregroundStyle(.red) }
                     Section(VML("Хранилище")) {
                         LabeledContent(VML("Папка для новых сред")) {
                             Text(model.directory).textSelection(.enabled).lineLimit(2).truncationMode(.middle).foregroundStyle(.secondary)
-                            Button(VML("Выбрать…")) { model.chooseDirectory() }.disabled(model.busy || model.workspace != nil)
+                            Button(VML("Выбрать…")) { model.chooseDirectory() }.disabled(model.busy || model.loadingStorage || model.workspace != nil)
                         }
                         if let workspace = model.workspace { LabeledContent(VML("Текущая среда"), value: workspace.path).textSelection(.enabled).lineLimit(2).truncationMode(.middle) }
                     }
@@ -47,7 +55,7 @@ struct VirtualWorkspaceView: View {
                             Text(VML("NAT даёт доступ в Интернет и локальную сеть. VPN и защиту ИИ-сервисов настройте внутри гостевой macOS."))
                                 .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
-                    }.disabled(model.busy)
+                    }.disabled(model.busy || model.loadingStorage || !model.storageReady)
                     if model.manifest?.phase != .ready {
                         Section(VML("Установка macOS")) {
                             LabeledContent(VML("Образ"), value: model.imageVersion.isEmpty ? VML("Не выбран") : model.imageVersion)
@@ -57,11 +65,11 @@ struct VirtualWorkspaceView: View {
                             }
                             HStack {
                                 Button(VML("Выбрать IPSW…")) { model.selectImage() }
-                                Button(VML("Скачать с Apple")) { model.fetchImage() }.disabled(model.incomingImageBytes != nil)
+                                Button(VML("Скачать с Apple")) { model.fetchImage() }.disabled(model.incomingImageBytes != nil || model.checkingImage)
                                 Spacer()
                                 Button(VML("Создать и установить")) { model.createAndInstall() }
                                     .buttonStyle(.borderedProminent).disabled(model.imageURL == nil || !model.supported)
-                            }.disabled(model.busy)
+                            }.disabled(model.busy || model.loadingStorage || !model.storageReady)
                         }
                     } else if model.manifest?.phase == .ready {
                         Button(VML("Запустить среду")) { model.start() }.buttonStyle(.borderedProminent).disabled(model.busy)

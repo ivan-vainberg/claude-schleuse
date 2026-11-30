@@ -2,6 +2,13 @@ import Foundation
 func VML(_ key: String) -> String { L(key) }
 enum VMEnglish {
     static let values = [
+        "Выберите папку среды, чтобы восстановить доступ.": "Choose the workspace folder to restore access.",
+        "Не удалось открыть папку среды. Выберите её ещё раз.": "Could not open the workspace folder. Select it again.",
+        "Выберите папку для виртуальной среды.": "Choose the folder for the virtual workspace.",
+        "Открыть папку": "Open folder",
+        "Откройте папку среды через окно выбора macOS.": "Open the workspace folder using the macOS file picker.",
+        "Открыть папку среды…": "Open workspace folder…",
+
         "Образ скачивается": "Restore image downloading",
         "Виртуальная среда": "Virtual workspace", "Для гостевой macOS нужен Mac с Apple silicon.": "A macOS guest requires an Apple silicon Mac.",
         "Виртуальная среда ещё работает": "The virtual workspace is still active",
