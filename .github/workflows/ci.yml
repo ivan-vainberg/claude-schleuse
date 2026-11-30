@@ -1,0 +1,34 @@
+name: Build and test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check public source
+        run: python3 scripts/check-public-source.py
+      - name: Check shell syntax
+        run: for script in scripts/*.sh; do bash -n "$script"; done
+      - name: Test package maintenance in isolation
+        run: python3 -m unittest discover -s Tests/Packaging -v
+      - name: Test Swift core
+        run: bash scripts/test.sh --disable-sandbox
+      - name: Build locally signed app
+        run: bash scripts/build-app.sh
+      - name: Verify package
+        run: |
+          codesign --verify --deep --strict 'outputs/Claude Schleuse.app'
+          test ! -e 'outputs/Claude Schleuse.app/Contents/Resources/install-helper.sh'
+          bash 'outputs/Claude Schleuse.app/Contents/Resources/uninstall-helper.sh' --dry-run
