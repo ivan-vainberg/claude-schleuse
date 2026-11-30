@@ -67,11 +67,13 @@ Use the GUI to select profiles and gateway addresses. `config/gateway.example.js
 
 External IP requests disclose your egress address to public HTTPS services: ident.me, checkip.amazonaws.com, ipify, icanhazip.com and ifconfig.co. Checks use no cookies or API keys. IP changes are detected on the polling interval, not instantaneously. If the GUI fully quits while the helper remains active, filtering continues but native notifications require the GUI to be running.
 
+The optional **Permissions** check reads saved macOS decisions for independently selected apps every 30 seconds. It may require Full Disk Access for Claude Schleuse. Results remain in memory; permissions are not changed and launching is not gated by them. Missing records and unavailable sources do not mean access is denied. This experimental reader uses private macOS database formats and cannot prove effective access. Location and Local Network checks are not supported.
+
 ## Limits and validation
 
 Rules match IP addresses, not browser tabs or executable identities. Shared CDN ranges can affect other sites. Direct-domain exceptions cannot override an address still protected by another selected service. DNS, cookies and geolocation permissions are outside this app's scope. Protection is not guaranteed before the helper starts after boot.
 
-The core has 53 automated tests; maintenance tests exercise the uninstaller against a disposable filesystem and mocked system commands. Live IPv4 blocking and a strict TUN block were confirmed with kernel counters on the development Mac. [Clean helper installation, reinstallation and removal passed on a disposable hosted Mac](https://github.com/ivan-vainberg/claude-schleuse/actions/runs/46327581256). Interactive authorization/Gatekeeper checks, live IPv6, Intel GUI runtime and the final build's disruptive network/sleep/reboot scenarios remain pending. See [the validation matrix](docs/TESTING.md).
+This local branch has 69 automated tests; maintenance tests exercise the uninstaller against a disposable filesystem and mocked system commands. Live IPv4 blocking and a strict TUN block were confirmed with kernel counters on the development Mac. [Clean helper installation, reinstallation and removal passed on a disposable hosted Mac](https://github.com/ivan-vainberg/claude-schleuse/actions/runs/46327581256). Interactive authorization/Gatekeeper checks, live IPv6, Intel GUI runtime and the final build's disruptive network/sleep/reboot scenarios remain pending. See [the validation matrix](docs/TESTING.md).
 
 ## License and attribution
 

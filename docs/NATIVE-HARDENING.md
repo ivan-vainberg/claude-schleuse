@@ -2,8 +2,8 @@
 
 Local development after the rollback checkpoint
 `working-1.5-before-native-isolation` (`2d601d0`). These changes have not been
-published to GitHub. Build 18 was installed locally; build 19 removes the manual
-permission checklist and its launch gate.
+published to GitHub. Build 19 removed the manual permission checklist and its
+launch gate. Build 20 adds optional automatic observation of stored permissions.
 
 ## Management boundary
 
@@ -35,7 +35,7 @@ and tools running with unrestricted user permissions remain outside this change.
 
 ## Available automatic protections
 
-The UI contains Overview, Protection and Application. Network filtering, optional
+Network filtering, optional
 external IP verification, VPN-loss process suspension, and optional notifications
 remain the actual automatic mechanisms. Their existing configuration is retained.
 Launch still requires the selected service's network readiness, a successful
@@ -47,6 +47,28 @@ There are no controls claiming to deny location, camera, microphone, screen
 recording, local network, or disk access to another app. No TCC database edits,
 signature changes to Claude, global privacy changes or VM setup are made. A
 Developer ID/Endpoint Security component and the VM mode remain deferred.
+
+## Automatic permission observations
+
+Permissions has a separate opt-in and independent application selection. Every
+30 seconds while enabled, the GUI reads only selected app bundle IDs and exact
+main executable paths from the current user's and system TCC databases. Results
+stay in memory, are not sent to the daemon or network, and are not persisted in
+logs. Only the system SQLite library is linked; no third-party package is used.
+
+This is an experimental reader of a private macOS storage format, not a supported
+TCC status API. Schema errors, missing sources, permission failures, busy databases,
+unknown values and truncated results cannot become a denial result. A missing
+record is shown as such only when both sources were read successfully. Mixed
+folder and automation decisions remain distinct in the detail disclosure.
+Geolocation and Local Network observations remain explicitly unsupported.
+
+The GUI may need Full Disk Access, granted by the user in macOS. The root service
+is not used to bypass these checks. No database copies, TCC writes, permission
+resets, automatic grants or edits to other applications occur. Stored decisions
+can be stale, can refer to an earlier code identity, and can be overridden by
+device-management policy. They do not attest effective access or hide Wi-Fi.
+See Apple's explanation: https://developer.apple.com/forums/thread/835851.
 
 ## Validation before installation
 
@@ -68,3 +90,8 @@ later optional VM mode are not implemented by these changes.
 Build 18 validation: 65 Swift tests and 12 isolated maintenance tests passed.
 The two tests solely for the removed manual checklist were removed with that
 feature. Existing management authorization and network regression tests remain.
+
+Build 20: 69 Swift tests passed, including exact-client/service filtering, SQL
+parameter binding, partial sources, unsupported schemas, conflicting decisions,
+future values, live WAL observation and result bounds. The preview correctly
+showed No data when macOS denied database access, rather than a false denial.

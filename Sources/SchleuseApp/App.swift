@@ -29,6 +29,16 @@ final class GuardModel: ObservableObject {
     @Published var newVPN = ""
     @Published var lastCheckAt: Date?
     @Published var startupInProgress = false
+    @Published var permissionAudit: PermissionAuditPreferences = {
+        guard let data = UserDefaults.standard.data(forKey: "permissionAudit"),
+              let value = try? JSONDecoder().decode(PermissionAuditPreferences.self, from: data) else { return .init() }
+        return value
+    }() { didSet { permissionAuditPreferencesChanged() } }
+    @Published var permissionReport: PermissionAuditReport?
+    @Published var auditingPermissions = false
+    @Published var selectedPermissionApplication = "Claude"
+    var permissionAuditGeneration = 0
+    var lastPermissionAuditAttempt: Date?
     @Published var launchAtLogin = false
     @Published var loginNeedsApproval = false
     @Published var changingLoginItem = false
@@ -129,6 +139,7 @@ final class GuardModel: ObservableObject {
     func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
 
     func refresh() {
+        refreshPermissionAudit()
         refreshLoginItem()
         guard !busy, !refreshing else { return }
         guard !preview else { installed = false; return }
@@ -284,11 +295,12 @@ final class GuardModel: ObservableObject {
 }
 
 enum AppPage: String, CaseIterable {
-    case overview, protection, application
+    case overview, protection, permissions, application
     var title: String {
         switch self {
         case .overview: return L("Обзор")
         case .protection: return L("Защита")
+        case .permissions: return L("Разрешения")
         case .application: return L("Приложение")
         }
     }
@@ -330,6 +342,7 @@ struct GuardView: View {
                 switch model.page {
                 case .overview: overview
                 case .protection: protectionSettings
+                case .permissions: PermissionAuditView(model: model)
                 case .application: applicationSettings
                 }
             }

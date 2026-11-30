@@ -11,11 +11,12 @@ let package = Package(
         .executable(name: "claude-schleuse-login", targets: ["SchleuseLogin"])
     ],
     targets: [
-        .target(name: "SchleuseCore"),
+        .systemLibrary(name: "CSQLite"),
+        .target(name: "SchleuseCore", dependencies: ["CSQLite"]),
         .executableTarget(name: "SchleuseDaemon", dependencies: ["SchleuseCore"]),
         .executableTarget(name: "SchleuseCLI", dependencies: ["SchleuseCore"]),
         .executableTarget(name: "SchleuseApp", dependencies: ["SchleuseCore"]),
         .executableTarget(name: "SchleuseLogin"),
-        .testTarget(name: "SchleuseTests", dependencies: ["SchleuseCore"])
+        .testTarget(name: "SchleuseTests", dependencies: ["SchleuseCore", "CSQLite"])
     ]
 )
