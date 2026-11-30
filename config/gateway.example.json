@@ -1,0 +1,6 @@
+{
+  "description": "Optional example only; Claude Schleuse does not read API credentials.",
+  "base_url": "https://gateway.example.com/api",
+  "credential_file": ".secrets/gateway.env",
+  "direct_domains": ["gateway.example.com"]
+}
