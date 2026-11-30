@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>com.vainberg.claude-schleuse.app</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>SCHLEUSE_MANAGED</key>
+		<string>1</string>
+	</dict>
+	<key>KeepAlive</key>
+	<dict>
+		<key>Crashed</key>
+		<true/>
+	</dict>
+	<key>Label</key>
+	<string>com.vainberg.claude-schleuse.guard</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Library/PrivilegedHelperTools/com.vainberg.claude-schleuse.guard</string>
+	</array>
+	<key>Sockets</key>
+	<dict>
+		<key>Listeners</key>
+		<dict>
+			<key>SockPathMode</key>
+			<integer>438</integer>
+			<key>SockPathName</key>
+			<string>/var/run/claude-schleuse.managed.sock</string>
+		</dict>
+	</dict>
+	<key>StandardErrorPath</key>
+	<string>/var/log/claude-schleuse.err</string>
+	<key>StandardOutPath</key>
+	<string>/var/log/claude-schleuse.log</string>
+	<key>ThrottleInterval</key>
+	<integer>5</integer>
+</dict>
+</plist>
