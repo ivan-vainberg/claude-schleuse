@@ -95,3 +95,13 @@ Build 20: 69 Swift tests passed, including exact-client/service filtering, SQL
 parameter binding, partial sources, unsupported schemas, conflicting decisions,
 future values, live WAL observation and result bounds. The preview correctly
 showed No data when macOS denied database access, rather than a false denial.
+
+Live build 20 follow-up: the user granted Full Disk Access. The installed GUI
+then read the system database and displayed Claude's stored Accessibility grant.
+The legacy per-user database path does not exist on the development Mac. The
+user tccd has its database open below a ProtectedSystem container; a read-only
+SQLite open of that discovered path returned authorization denied from the
+FDA-enabled diagnostic environment. Merely discovering the new path is therefore
+not a demonstrated solution. Camera, microphone, files and automation coverage
+from this protected user store remains unavailable; do not promise that granting
+FDA makes the whole permission list readable on this macOS version.
