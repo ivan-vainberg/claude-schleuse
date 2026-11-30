@@ -280,3 +280,12 @@ interruption was used for that check. The native paused/blocked settings view
 was inspected in Russian and English at 640 and 820 points. Full live acceptance,
 including pause after actual VPN loss, remains pending and is not replaced by
 unit or component checks.
+
+After the external SSD was reconnected, the existing ready workspace and IPSW
+were found at their expected sizes. Native folder selection restored access to
+`/Volumes/vnbrg_500/ai`; no VM was recreated or disk formatted. Installed build
+31 booted this raw ExFAT workspace to the real Setup Assistant welcome screen
+through the existing utun7 tunnel. Pause was then confirmed both by the console
+subtitle and the main settings' enabled Continue button. Guest setup was not
+advanced and the host VPN was not interrupted. This bounded boot/pause check
+passes, while the freeze cause and disruptive live acceptance remain unresolved.
