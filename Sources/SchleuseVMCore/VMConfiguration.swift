@@ -10,7 +10,7 @@ public enum VMConfiguration {
         try VZMacMachineIdentifier().dataRepresentation.write(to: bundle.appendingPathComponent(VMStorage.machineName), options: .withoutOverwriting)
         _ = try VZMacAuxiliaryStorage(creatingStorageAt: bundle.appendingPathComponent(VMStorage.auxiliaryName), hardwareModel: requirements.hardwareModel)
     }
-    public static func make(bundle: URL, manifest: VMManifest) throws -> VZVirtualMachineConfiguration {
+    public static func make(bundle: URL, manifest: VMManifest, isolatedLAN: VMIsolatedLAN? = nil) throws -> VZVirtualMachineConfiguration {
         try VMStorage.validateFiles(in: bundle, manifest: manifest)
         let config = VZVirtualMachineConfiguration()
         config.cpuCount = manifest.plan.cpuCount
@@ -34,9 +34,11 @@ public enum VMConfiguration {
         if #available(macOS 14, *) { config.keyboards = [VZMacKeyboardConfiguration()] }
         else { config.keyboards = [VZUSBKeyboardConfiguration()] }
         config.pointingDevices = [VZMacTrackpadConfiguration()]
-        if manifest.plan.network == .nat {
+        if manifest.plan.network == .isolatedLAN {
+            guard let isolatedLAN,
+                  isolatedLAN.responder.configuration == (try VMLANConfiguration(subnet: manifest.plan.lanSubnet)) else { throw VMStorageError.invalidNetwork }
             let network = VZVirtioNetworkDeviceConfiguration()
-            network.attachment = VZNATNetworkDeviceAttachment()
+            network.attachment = VZFileHandleNetworkDeviceAttachment(fileHandle: isolatedLAN.guestHandle)
             // Stable within this workspace; no physical NIC or host Wi-Fi is passed through.
             network.macAddress = try VMMACAddress.from(identifier: manifest.identifier)
             config.networkDevices = [network]

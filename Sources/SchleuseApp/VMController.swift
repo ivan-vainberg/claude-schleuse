@@ -32,6 +32,14 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     private var installer: VZMacOSInstaller?
     private var observation: NSKeyValueObservation?
     private var lease: VMWorkspaceLease?
+    private var isolatedLAN: VMIsolatedLAN?
+    @Published var savingNetwork = false
+    @Published var networkMessage = ""
+    @Published var networkError: String?
+    var networkSettingsChanged: Bool {
+        guard let manifest else { return true }
+        return plan.network != manifest.plan.network || plan.lanSubnet != manifest.plan.lanSubnet
+    }
     private var download: VMImageDownload?
     private var latestImage: VZMacOSRestoreImage?
     private var imageTimer: Timer?
@@ -112,7 +120,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
         return (false, bytes)
     }
     func chooseDirectory() {
-        guard !busy, !running else { return }
+        guard !busy, !running, !savingNetwork else { return }
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.message = VML("Выберите папку для виртуальной среды.")
@@ -187,7 +195,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     func cancelDownload() { download?.cancel() }
     var downloading: Bool { download != nil }
     func createAndInstall() {
-        guard storageReady, !loadingStorage, !busy, !running, manifest?.phase != .ready, let image, let imageURL,
+        guard storageReady, !loadingStorage, !savingNetwork, !busy, !running, manifest?.phase != .ready, let image, let imageURL,
               let requirements = image.mostFeaturefulSupportedConfiguration else { return }
         busy = true; error = nil; progress = 0; status = VML("Создаём виртуальный диск…")
         let selectedPlan = plan
@@ -210,7 +218,10 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
                 VMPreferences.defaults.set(newWorkspace.path, forKey: "lastWorkspace")
                 lease = try VMWorkspaceLease(bundle: newWorkspace)
                 if existingWorkspace == nil { try VMConfiguration.prepareIdentity(in: newWorkspace, image: image) }
-                let configuration = try VMConfiguration.make(bundle: newWorkspace, manifest: value)
+                // Installation never needs a guest network, regardless of the
+                // selected network for the first normal boot.
+                var installValue = value; installValue.plan.network = .disconnected
+                let configuration = try VMConfiguration.make(bundle: newWorkspace, manifest: installValue)
                 let machine = VZVirtualMachine(configuration: configuration)
                 machine.delegate = self; virtualMachine = machine
                 value.phase = .installing; try VMStorage.write(value, to: newWorkspace); manifest = value
@@ -232,7 +243,7 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
         }
     }
     func openWorkspace() {
-        guard !busy, !running, !loadingStorage else { return }
+        guard !busy, !running, !loadingStorage, !savingNetwork else { return }
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = true; panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
             loadingStorage = true
@@ -252,25 +263,28 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
         }
     }
     func newWorkspace() {
-        guard !busy, !running, !loadingStorage else { return }
+        guard !busy, !running, !loadingStorage, !savingNetwork else { return }
         workspace = nil; manifest = nil; status = ""; error = nil
         VMPreferences.defaults.removeObject(forKey: "lastWorkspace")
     }
     func start() {
-        guard storageReady, !loadingStorage, !busy, !running, let workspace, var value = manifest, value.phase == .ready else { return }
+        guard storageReady, !loadingStorage, !savingNetwork, !busy, !running, let workspace, var value = manifest, value.phase == .ready else { return }
         busy = true; error = nil
         Task {
             do {
                 try plan.validate(hostMemory: ProcessInfo.processInfo.physicalMemory, hostCPUs: ProcessInfo.processInfo.processorCount)
                 value.plan = plan
                 lease = try VMWorkspaceLease(bundle: workspace)
-                let configuration = try VMConfiguration.make(bundle: workspace, manifest: value)
+                if plan.network == .isolatedLAN {
+                    isolatedLAN = try VMIsolatedLAN(configuration: VMLANConfiguration(subnet: plan.lanSubnet), identifier: value.identifier)
+                }
+                let configuration = try VMConfiguration.make(bundle: workspace, manifest: value, isolatedLAN: isolatedLAN)
                 try VMStorage.write(value, to: workspace); manifest = value
                 let machine = VZVirtualMachine(configuration: configuration)
                 machine.delegate = self; virtualMachine = machine
                 try await machine.start()
                 running = true; paused = false; busy = false; status = VML("Среда работает")
-            } catch { self.error = error.localizedDescription; busy = false; virtualMachine = nil; lease = nil }
+            } catch { self.error = error.localizedDescription; busy = false; virtualMachine = nil; lease = nil; isolatedLAN?.stop(); isolatedLAN = nil }
         }
     }
     func pauseOrResume() {
@@ -302,7 +316,35 @@ final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualM
     func virtualMachine(_ virtualMachine: VZVirtualMachine, didStopWithError error: Error) {
         if installer == nil { self.error = error.localizedDescription; stopped() }
     }
-    private func stopped() { running = false; paused = false; busy = false; virtualMachine = nil; lease = nil; status = VML("Среда выключена") }
+    private func stopped() { running = false; paused = false; busy = false; virtualMachine = nil; lease = nil; isolatedLAN?.stop(); isolatedLAN = nil; status = VML("Среда выключена") }
+    func saveNetworkSettings() {
+        guard !busy, !running, !loadingStorage, !savingNetwork else { return }
+        do {
+            let subnet: VMLANConfiguration
+            if let parsed = try? VMLANConfiguration(subnet: plan.lanSubnet) { subnet = parsed }
+            else if plan.network == .disconnected { subnet = try VMLANConfiguration() }
+            else { throw VMStorageError.invalidNetwork }
+            plan.lanSubnet = subnet.subnet
+            networkError = nil; networkMessage = ""
+            guard let workspace, manifest != nil else { networkMessage = VML("Сеть будет сохранена при создании среды."); return }
+            let mode = plan.network
+            savingNetwork = true
+            Task {
+                defer { savingNetwork = false }
+                do {
+                    let updated = try await Task.detached(priority: .utility) {
+                        let lease = try VMWorkspaceLease(bundle: workspace)
+                        defer { withExtendedLifetime(lease) {} }
+                        var value = try VMStorage.read(from: workspace)
+                        value.plan.network = mode; value.plan.lanSubnet = subnet.subnet
+                        try VMStorage.write(value, to: workspace)
+                        return value
+                    }.value
+                    manifest = updated; networkMessage = VML("Настройки сети сохранены")
+                } catch { networkError = error.localizedDescription }
+            }
+        } catch { networkError = VML("Укажите частную подсеть .0/24, например 192.168.231.0/24.") }
+    }
 }
 private struct ExternalImageProgress: Decodable { let received: UInt64; let total: UInt64 }
 #endif

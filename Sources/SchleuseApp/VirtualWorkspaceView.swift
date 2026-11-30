@@ -12,13 +12,13 @@ struct VirtualWorkspaceView: View {
                 Text(VML("Виртуальная среда")).font(.headline)
                 Spacer()
                 if model.running {
-                    Text(VML(model.plan.network == .disconnected ? "Без сети" : "Интернет · NAT")).foregroundStyle(.secondary)
+                    Text(VML(model.plan.network == .disconnected ? "Без сети" : "LAN · без Интернета")).foregroundStyle(.secondary)
                     Button(VML(model.paused ? "Продолжить" : "Пауза")) { model.pauseOrResume() }.disabled(model.busy)
                     Button(VML("Завершить macOS")) { model.requestShutdown() }.disabled(model.busy || model.paused)
                     Menu(VML("Ещё")) { Button(VML("Принудительно выключить")) { model.forceStop() } }.disabled(model.busy)
                 } else {
-                    Button(VML("Открыть среду…")) { model.openWorkspace() }.disabled(model.busy || model.loadingStorage)
-                    if model.workspace != nil { Button(VML("Новая среда")) { model.newWorkspace() }.disabled(model.busy || model.loadingStorage) }
+                    Button(VML("Открыть среду…")) { model.openWorkspace() }.disabled(model.busy || model.loadingStorage || model.savingNetwork)
+                    if model.workspace != nil { Button(VML("Новая среда")) { model.newWorkspace() }.disabled(model.busy || model.loadingStorage || model.savingNetwork) }
                 }
             }.padding(14)
             Divider()
@@ -47,15 +47,37 @@ struct VirtualWorkspaceView: View {
                         Stepper(VML("Память") + ": \(model.plan.memoryGiB) GiB", value: $model.plan.memoryGiB, in: 4...max(4, Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824) - 4))
                         Stepper(VML("Виртуальный диск") + ": \(model.plan.diskGiB) GiB", value: $model.plan.diskGiB, in: 64...512, step: 16).disabled(model.workspace != nil)
                         LabeledContent(VML("Язык гостевой macOS"), value: "English")
-                        Picker(VML("Сеть гостя"), selection: $model.plan.network) {
+                    }.disabled(model.busy || model.loadingStorage || !model.storageReady || model.savingNetwork)
+                    Section(VML("Сеть среды")) {
+                        Picker(VML("Подключение"), selection: $model.plan.network) {
                             Text(VML("Без сети")).tag(VMNetworkMode.disconnected)
-                            Text(VML("Интернет · NAT")).tag(VMNetworkMode.nat)
+                            Text(VML("Изолированная LAN")).tag(VMNetworkMode.isolatedLAN)
                         }
-                        if model.plan.network == .nat {
-                            Text(VML("NAT даёт доступ в Интернет и локальную сеть. VPN и защиту ИИ-сервисов настройте внутри гостевой macOS."))
+                        if model.plan.network == .isolatedLAN {
+                            TextField(VML("Подсеть LAN"), text: $model.plan.lanSubnet).textFieldStyle(.roundedBorder)
+                                .onSubmit { model.saveNetworkSettings() }
+                            if let configuration = try? VMLANConfiguration(subnet: model.plan.lanSubnet) {
+                                LabeledContent(VML("Адрес среды"), value: configuration.guestAddress)
+                                LabeledContent(VML("Виртуальный шлюз"), value: configuration.gatewayAddress)
+                            }
+                            LabeledContent(VML("Состояние"), value: VML("Среда не запущена"))
+                            LabeledContent(VML("Интернет"), value: VML("Отключён"))
+                            LabeledContent(VML("Внешний DNS и IPv6"), value: VML("Отключены"))
+                            LabeledContent(VML("Домашняя сеть и основной Mac"), value: VML("Доступ закрыт"))
+                            Text(VML("Виртуальная сеть только между средой и встроенным шлюзом. Настройки Happ не меняются."))
+                                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text(VML("Сетевой адаптер гостя отключён."))
                                 .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
-                    }.disabled(model.busy || model.loadingStorage || !model.storageReady)
+                        HStack {
+                            if model.networkSettingsChanged, model.manifest != nil { Text(VML("Есть несохранённые изменения")).foregroundStyle(.secondary) }
+                            else if !model.networkMessage.isEmpty { Text(model.networkMessage).foregroundStyle(.secondary) }
+                            Spacer()
+                            Button(VML("Сохранить сеть")) { model.saveNetworkSettings() }.disabled(!model.networkSettingsChanged)
+                        }
+                        if let error = model.networkError { Text(error).foregroundStyle(.red) }
+                    }.disabled(model.busy || model.running || model.loadingStorage || !model.storageReady || model.savingNetwork)
                     if model.manifest?.phase != .ready {
                         Section(VML("Установка macOS")) {
                             LabeledContent(VML("Образ"), value: model.imageVersion.isEmpty ? VML("Не выбран") : model.imageVersion)

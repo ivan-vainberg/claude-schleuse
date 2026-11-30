@@ -1,17 +1,39 @@
 import Foundation
 import Darwin
 
-public enum VMNetworkMode: String, Codable, CaseIterable, Sendable { case disconnected, nat }
+public enum VMNetworkMode: String, Codable, CaseIterable, Sendable {
+    case disconnected, isolatedLAN
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let value = try container.decode(String.self)
+        // Legacy unrestricted NAT is retired. It must never silently become
+        // a supposedly VPN-protected network after an update.
+        if value == "nat" { self = .disconnected; return }
+        guard let mode = Self(rawValue: value) else { throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unsupported VM network mode") }
+        self = mode
+    }
+}
 public struct VMPlan: Codable, Sendable, Equatable {
     public var cpuCount = 4
     public var memoryGiB = 6
     public var diskGiB = 80
     public var network = VMNetworkMode.disconnected
     public var guestLanguage = "en"
+    public var lanSubnet = VMLANConfiguration.defaultSubnet
     public init() {}
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        cpuCount = try c.decodeIfPresent(Int.self, forKey: .cpuCount) ?? 4
+        memoryGiB = try c.decodeIfPresent(Int.self, forKey: .memoryGiB) ?? 6
+        diskGiB = try c.decodeIfPresent(Int.self, forKey: .diskGiB) ?? 80
+        network = try c.decodeIfPresent(VMNetworkMode.self, forKey: .network) ?? .disconnected
+        guestLanguage = try c.decodeIfPresent(String.self, forKey: .guestLanguage) ?? "en"
+        lanSubnet = try c.decodeIfPresent(String.self, forKey: .lanSubnet) ?? VMLANConfiguration.defaultSubnet
+    }
     public var memoryBytes: UInt64 { UInt64(max(memoryGiB, 0)) * 1_073_741_824 }
     public var diskBytes: UInt64 { UInt64(max(diskGiB, 0)) * 1_073_741_824 }
     public func validate(hostMemory: UInt64, hostCPUs: Int, minimumCPUs: Int = 2, minimumMemory: UInt64 = 4_294_967_296) throws {
+        if network == .isolatedLAN { _ = try VMLANConfiguration(subnet: lanSubnet) }
         guard cpuCount >= minimumCPUs, cpuCount <= min(16, max(2, hostCPUs - 2)),
               memoryGiB >= 4, memoryGiB <= 64, memoryBytes >= minimumMemory,
               hostMemory >= memoryBytes + 4_294_967_296, diskGiB >= 64, diskGiB <= 512 else { throw VMStorageError.invalidResources }
@@ -28,7 +50,7 @@ public struct VMManifest: Codable, Sendable {
     public init(plan: VMPlan, macOSBuild: String) { self.plan = plan; self.macOSBuild = macOSBuild }
 }
 public enum VMStorageError: Error, LocalizedError {
-    case invalidResources, invalidWorkspace, notEnoughSpace, busy, missingVolume
+    case invalidResources, invalidWorkspace, notEnoughSpace, busy, missingVolume, invalidNetwork
     public var errorDescription: String? {
         switch self {
         case .invalidResources: return "VM resources are invalid or leave too little memory for the host."
@@ -36,6 +58,7 @@ public enum VMStorageError: Error, LocalizedError {
         case .notEnoughSpace: return "There is not enough free space for the virtual disk and installation."
         case .busy: return "This virtual machine is already in use."
         case .missingVolume: return "The selected storage volume is not connected."
+        case .invalidNetwork: return "Use a private IPv4 network ending in .0/24, for example 192.168.231.0/24."
         }
     }
 }

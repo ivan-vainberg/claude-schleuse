@@ -44,8 +44,9 @@ installation is refused. RAM-state persistence and snapshots are not implemented
 
 ## Isolation defaults
 
-- No guest network device. NAT is an explicit stopped-guest setting; NAT provides
-  Internet and local-network connectivity and is not itself a VPN.
+- New workspaces have no network device. The optional Isolated LAN is an
+  internal Ethernet link with no forwarding or Internet access. Unrestricted
+  NAT has been removed; legacy `nat` settings load as disconnected.
 - No shared directories, clipboard agent, camera, audio input, host disks, USB
   storage passthrough, virtual sockets, serial ports or bridged host interfaces.
 - Only the package's virtual disk and virtual display/keyboard/pointing devices,
@@ -58,12 +59,20 @@ and projects are installed inside guest macOS; no guest VPN client is required.
 The guest sees a virtual Ethernet device. Host-side egress must enforce the VPN
 path for all guest traffic, including DNS, and close that path on tunnel loss.
 
-This host VPN gateway is not implemented or validated yet. The current NAT option
-only routes through the host and must not be treated as enforced VPN inheritance.
-Keep the prepared workspace disconnected until the host gateway is ready. Native
-AI-address PF rules alone have not been demonstrated as a complete guest traffic
-boundary. A host VPN with split routing or direct exceptions must not create an
-alternate guest path.
+The user selected **isolated LAN without Internet** for the current stage.
+The host VPN gateway remains deferred; Happ routing and its direct exceptions
+are unchanged. The LAN is a Unix datagram pair feeding a file-handle network
+attachment. Its built-in responder provides DHCP, gateway ARP and gateway ping,
+and refuses DNS queries locally. It does not use vmnet NAT, a physical bridge,
+a host IPv4/IPv6 socket, host DNS or a forwarding route. Other IP traffic,
+multicast and IPv6 frames are discarded. The private /24, guest address (.2)
+and simulated gateway (.1) are shown in settings. Each workspace's link is
+independent even when two guests use the same subnet.
+
+Network changes are saved under the workspace lock while the guest is stopped.
+Installation always runs without a guest NIC; the chosen LAN is used on a normal
+boot. A future host VPN mode must not be presented as ready until its separate
+egress checks pass.
 
 Acceptance must demonstrate the guest's public IPv4/IPv6 exit, DNS path, blocked
 physical-interface fallback, tunnel-loss behavior, VPN recovery, host sleep/wake
@@ -85,7 +94,12 @@ The signed capability probe confirmed virtualization support on the development
 Apple silicon Mac and obtained Apple's compatible restore-image metadata. A real
 workspace and disk were created on the selected external ExFAT SSD. Its platform,
 storage and graphics configuration passed `VZVirtualMachineConfiguration.validate()`;
-network, directory sharing, audio, console and socket arrays were checked empty.
+directory sharing, audio, console and socket arrays were checked empty. The new
+isolated-LAN configuration also passed VZ validation with one file-handle network
+attachment. Packet tests exercised real Unix socket transport and checked DHCP,
+ARP, local DNS refusal, gateway ping, malformed-frame rejection and no responses
+to Internet, host-LAN, spoofed or IPv6 traffic. Guest OS boot and DHCP negotiation
+inside the guest are not claimed before installation.
 Unit tests cover resource limits, non-overwrite behavior, invalid metadata,
 device links and sizes, concurrent writers, absent volumes and download origins.
 Guest installation and boot are recorded only after they have actually completed.
