@@ -132,9 +132,9 @@ public struct TargetDomains {
     }
 
     /// Static ranges for the selected services. Cloudflare ranges are added only when a selected service needs them.
-    public static func staticCIDRs(for keys: Set<String>) -> Set<String> {
+    public static func staticCIDRs(for keys: Set<String>, googleMode: GoogleFilteringMode = .strict) -> Set<String> {
         let chosen = selected(keys)
-        var out = Set(chosen.flatMap { $0.cidrs })
+        var out = Set(chosen.filter { googleMode == .strict || !GoogleFilteringPolicy.services.contains($0.key) }.flatMap { $0.cidrs })
         if chosen.contains(where: { $0.usesCloudflare }) {
             out.formUnion(cloudflareCIDRs)
         }
@@ -176,13 +176,13 @@ public struct TargetDomains {
 
     private final class ResolveBox: @unchecked Sendable {
         private let lock = NSLock()
-        private var ips = Set<String>()
-        func add(_ new: [String]) {
+        private var ips: [String: [String]] = [:]
+        func add(_ new: [String], host: String) {
             lock.lock()
-            ips.formUnion(new)
+            ips[host] = new
             lock.unlock()
         }
-        var snapshot: Set<String> {
+        var snapshot: [String: [String]] {
             lock.lock()
             defer { lock.unlock() }
             return ips
@@ -196,13 +196,17 @@ public struct TargetDomains {
     /// tunnel dropped) one name can hang for half a minute, and the names used to be looked up
     /// one after another while the firewall queue and the caller waited.
     public static func resolve(hosts names: [String], timeout: TimeInterval = 5) -> Set<String> {
-        guard !names.isEmpty else { return [] }
+        Set(resolveByHost(hosts: names, timeout: timeout).values.flatMap { $0 })
+    }
+
+    public static func resolveByHost(hosts names: [String], timeout: TimeInterval = 5) -> [String: [String]] {
+        guard !names.isEmpty else { return [:] }
         let box = ResolveBox()
         let group = DispatchGroup()
-        for host in names {
+        for host in Set(names) {
             group.enter()
             resolverQueue.async {
-                box.add(resolve(host: host))
+                box.add(resolve(host: host), host: host)
                 group.leave()
             }
         }

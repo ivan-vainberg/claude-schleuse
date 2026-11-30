@@ -75,9 +75,11 @@ This local branch also includes an optional Apple-silicon macOS workspace under
 **Workspace**, using Apple's Virtualization framework. The guest starts offline
 without shared host folders or clipboard. See [workspace setup and limits](docs/VIRTUAL-WORKSPACE.md).
 
+Google filtering defaults to strict shared ranges. An optional [resolved-address mode](docs/GOOGLE-FILTERING.md) reduces collateral search blocks with explicitly reduced coverage.
+
 Rules match IP addresses, not browser tabs or executable identities. Shared CDN ranges can affect other sites. Direct-domain exceptions cannot override an address still protected by another selected service. DNS, cookies and geolocation permissions are outside this app's scope. Protection is not guaranteed before the helper starts after boot.
 
-This local branch has 77 automated tests; maintenance tests exercise the uninstaller against a disposable filesystem and mocked system commands. Live IPv4 blocking and a strict TUN block were confirmed with kernel counters on the development Mac. [Clean helper installation, reinstallation and removal passed on a disposable hosted Mac](https://github.com/ivan-vainberg/claude-schleuse/actions/runs/46327581256). Interactive authorization/Gatekeeper checks, live IPv6, Intel GUI runtime and the final build's disruptive network/sleep/reboot scenarios remain pending. See [the validation matrix](docs/TESTING.md).
+This local branch has 82 automated tests; maintenance tests exercise the uninstaller against a disposable filesystem and mocked system commands. Live IPv4 blocking and a strict TUN block were confirmed with kernel counters on the development Mac. [Clean helper installation, reinstallation and removal passed on a disposable hosted Mac](https://github.com/ivan-vainberg/claude-schleuse/actions/runs/46327581256). Interactive authorization/Gatekeeper checks, live IPv6, Intel GUI runtime and the final build's disruptive network/sleep/reboot scenarios remain pending. See [the validation matrix](docs/TESTING.md).
 
 ## License and attribution
 

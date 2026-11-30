@@ -2,6 +2,8 @@ import Foundation
 import Darwin
 
 public struct SchleuseState: Codable, Sendable {
+    public var googleFilteringMode: GoogleFilteringMode? = nil
+    public var googleDNSFallback: Bool? = nil
     /// The user wants the guard on (persisted across daemon restarts).
     public var browserProtection: BrowserProtectionSettings? = nil
     public var ipGuard: IPGuardState? = nil
@@ -92,6 +94,8 @@ public struct SchleuseState: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        googleFilteringMode = try c.decodeIfPresent(GoogleFilteringMode.self, forKey: .googleFilteringMode)
+        googleDNSFallback = try c.decodeIfPresent(Bool.self, forKey: .googleDNSFallback)
         browserProtection = try c.decodeIfPresent(BrowserProtectionSettings.self, forKey: .browserProtection)
         ipGuard = try c.decodeIfPresent(IPGuardState.self, forKey: .ipGuard)
         helperVersion = try c.decodeIfPresent(String.self, forKey: .helperVersion)
@@ -147,6 +151,7 @@ public enum IPCCommand: Codable, Sendable {
     case configureIPGuard(settings: IPGuardSettings)
     case checkExternalIP
     case configureBrowserProtection(settings: BrowserProtectionSettings)
+    case configureGoogleFiltering(mode: GoogleFilteringMode)
     case testIPGate
 
     /// Commands that only read state and may be sent by any local user.

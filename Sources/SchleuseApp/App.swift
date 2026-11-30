@@ -90,6 +90,7 @@ final class GuardModel: ObservableObject {
     var protectionColor: NSColor {
         if startupInProgress { return .systemBlue }
         if state?.ipGuard?.trafficBlocked == true { return .systemRed }
+        if state?.googleDNSFallback == true, state?.isGuardActive == true, state?.isPaused != true { return .systemOrange }
         if protection == .active, ipCheckEnabled, ipRefusal != nil { return .systemOrange }
         switch protection {
         case .active: return .systemGreen
@@ -326,6 +327,7 @@ struct GuardView: View {
     private var subtitle: String {
         if model.startupInProgress { return L("Проверяем блокировку прямого выхода.") }
         if model.ipCheckEnabled, model.ipRefusal != nil { return model.ipStatus }
+        if model.state?.googleDNSFallback == true, model.state?.isGuardActive == true, model.state?.isPaused != true { return L("DNS Google не подтверждён. Временно включены строгие диапазоны.") }
         switch model.protection {
         case .active: return L("Прямой выход заблокирован.")
         case .vpnMissing: return L("Подключите VPN. Прямой выход заблокирован.")
@@ -482,6 +484,24 @@ struct GuardView: View {
             } header: {
                 Text(L("Защищаемые приложения")).id("protection-top")
             }
+            Section(L("Фильтрация Google")) {
+                Picker(L("Режим"), selection: Binding(
+                    get: { model.state?.googleFilteringMode ?? .strict },
+                    set: { model.setGoogleFiltering($0) }
+                )) {
+                    ForEach(GoogleFilteringMode.allCases, id: \.self) { mode in Text(L(mode.title)).tag(mode) }
+                }.disabled(model.busy || model.state?.googleFilteringMode == nil)
+                if model.state?.googleFilteringMode == .resolvedAddresses {
+                    Text(L("Блокируются известные IP выбранных ИИ-сервисов. Новые адреса до обновления DNS могут быть не защищены; общие IP могут затронуть поиск."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if model.state?.googleDNSFallback == true {
+                        Text(L("DNS Google не подтверждён. Временно включены строгие диапазоны.")).foregroundStyle(.orange)
+                    }
+                } else {
+                    Text(L("Общие диапазоны Google защищают Gemini и Antigravity, но могут блокировать поиск и другие сайты Google без VPN."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }.id("google-filtering")
             Section(L("Шлюзы и адреса без VPN")) {
                 if model.state == nil { Text(L("Служба недоступна. Показаны последние сохранённые адреса.")).font(.system(size: 11)).foregroundStyle(.secondary) }
                 domainRows(model.directDomains, direct: true)

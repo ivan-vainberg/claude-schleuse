@@ -12,6 +12,19 @@ func L(_ key: String) -> String {
 
 private enum EnglishStrings {
     static let values: [String: String] = [
+        "Фильтрация Google": "Google filtering",
+        "Строгий: диапазоны Google": "Strict: Google ranges",
+        "По адресам ИИ (DNS)": "AI addresses (DNS)",
+        "Режим": "Mode",
+        "Блокируются известные IP выбранных ИИ-сервисов. Новые адреса до обновления DNS могут быть не защищены; общие IP могут затронуть поиск.": "Blocks known IPs of selected AI services. New addresses may be unprotected until DNS refresh; shared IPs may still affect search.",
+        "Общие диапазоны Google защищают Gemini и Antigravity, но могут блокировать поиск и другие сайты Google без VPN.": "Shared Google ranges protect Gemini and Antigravity, but may block search and other Google sites without a VPN.",
+        "DNS Google не подтверждён. Временно включены строгие диапазоны.": "Google DNS is unverified. Strict ranges are temporarily enabled.",
+        "Перейти к точечной фильтрации Google?": "Switch to resolved-address Google filtering?",
+        "Поиск Google сможет работать напрямую, если его IP не совпадает с ИИ. Защита Google будет охватывать только известные адреса выбранных ИИ-сервисов: новый адрес до обновления DNS может пройти напрямую. Остальные профили сохранят строгие диапазоны.": "Google search can connect directly when its IP differs from AI endpoints. Google protection will cover only known addresses of selected AI services: a new address may connect directly before DNS refresh. Other profiles keep strict ranges.",
+        "Переключить": "Switch",
+        "Настройка Google сохранена": "Google filtering saved",
+        "Не удалось закрыть прежние соединения Google.": "Could not close previous Google connections.",
+
         "Среда": "Workspace",
         "Виртуальная среда": "Virtual workspace",
         "Отдельная macOS для ИИ-приложений и проектов.": "A separate macOS for AI applications and projects.",

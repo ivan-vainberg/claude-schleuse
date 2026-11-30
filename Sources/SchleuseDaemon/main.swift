@@ -5,6 +5,7 @@ import Darwin
 /// Settings that survive daemon restarts and reboots.
 struct DaemonConfig: Codable {
     var browserProtection = BrowserProtectionSettings()
+    var googleFilteringMode = GoogleFilteringMode.strict
     var ipGuardSettings = IPGuardSettings()
     var serviceProfilesVersion = 2
     var guardEnabled = false
@@ -26,6 +27,7 @@ struct DaemonConfig: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         browserProtection = try c.decodeIfPresent(BrowserProtectionSettings.self, forKey: .browserProtection) ?? BrowserProtectionSettings()
+        googleFilteringMode = (try? c.decodeIfPresent(GoogleFilteringMode.self, forKey: .googleFilteringMode)) ?? .strict
         ipGuardSettings = try c.decodeIfPresent(IPGuardSettings.self, forKey: .ipGuardSettings) ?? IPGuardSettings()
         guardEnabled = try c.decodeIfPresent(Bool.self, forKey: .guardEnabled) ?? false
         enableAtBoot = try c.decodeIfPresent(Bool.self, forKey: .enableAtBoot) ?? false
@@ -105,6 +107,9 @@ final class DaemonServer: @unchecked Sendable {
     private var ipGateQueued = false
     // Owned by pfQueue. Keep the last loaded targets so an IP lock needs no DNS lookup.
     private var cachedTargets: Set<String> = []
+    private var cachedGoogleFallback: Set<String> = []
+    private var cachedGoogleIPs: Set<String> = []
+    private var pendingGoogleStateKills: Set<String> = []
     private var cachedDirectTargets: Set<String> = []
     private var cachedEndpoints: Set<String> = []
     private var cachedIPSources: Set<String> = []
@@ -160,6 +165,8 @@ final class DaemonServer: @unchecked Sendable {
 
         locked {
             state.browserProtection = config.browserProtection
+            state.googleFilteringMode = config.googleFilteringMode
+            state.googleDNSFallback = false
             state.helperVersion = "1.5"
             state.managementAuthorizationVersion = 1
             state.ipGuard = IPGuardState(settings: config.ipGuardSettings,
@@ -265,9 +272,12 @@ final class DaemonServer: @unchecked Sendable {
     private func applyGuard() -> (ok: Bool, message: String) {
         let keys = locked { config.browserProtection.effectiveServices(native: config.services) }
         let routing = locked { (config.directDomains, config.additionalVPNHosts) }
+        let googleMode = locked { config.googleFilteringMode }
         let hosts = TargetDomains.routingHosts(services: keys, directDomains: routing.0, additionalVPNHosts: routing.1)
-        let hostIPs = TargetDomains.resolve(hosts: hosts)
-        let targets = TargetDomains.staticCIDRs(for: keys).union(hostIPs)
+        let resolved = TargetDomains.resolveByHost(hosts: hosts)
+        let hostIPs = Set(resolved.values.flatMap { $0 })
+        let targets = TargetDomains.staticCIDRs(for: keys, googleMode: googleMode).union(hostIPs)
+        let googleFallback = GoogleFilteringPolicy.fallbackRanges(services: keys, mode: googleMode, resolved: resolved)
         var endpoints = NetworkGuard.shared.vpnEndpointHostRoutes()
         endpoints.formUnion(resolveCustomEndpoint())
         // Whatever the source, an address that an AI name resolves to is never allow-listed.
@@ -276,9 +286,17 @@ final class DaemonServer: @unchecked Sendable {
         let pf = PFController.shared
 
         do {
-            let selection = (keys.sorted() + routing.0.sorted() + routing.1.sorted()).joined(separator: "|")
-            if selection != cachedSelection { cachedTargets = []; cachedSelection = selection }
+            let selection = ([googleMode.rawValue] + keys.sorted() + routing.0.sorted() + routing.1.sorted()).joined(separator: "|")
+            if selection != cachedSelection { cachedTargets = []; cachedGoogleIPs = []; pendingGoogleStateKills = []; cachedSelection = selection }
+            let googleHosts = TargetDomains.services.filter { keys.contains($0.key) && GoogleFilteringPolicy.services.contains($0.key) }.flatMap(\.hosts)
+            let googleIPs = Set(googleHosts.flatMap { resolved[$0] ?? [] })
+            let addedGoogle = googleMode == .resolvedAddresses
+                ? googleIPs.subtracting(cachedGoogleIPs).union(googleFallback.subtracting(cachedGoogleFallback)) : []
+            pendingGoogleStateKills.formUnion(addedGoogle)
+            cachedGoogleIPs.formUnion(googleIPs)
             cachedTargets.formUnion(targets)
+            cachedGoogleFallback = googleFallback
+            let guardedTargets = cachedTargets.union(cachedGoogleFallback)
             cachedEndpoints = endpoints
             cachedDirectTargets = TargetDomains.resolve(hosts: routing.0)
             if locked({ config.ipGuardSettings.enabled }) {
@@ -286,14 +304,19 @@ final class DaemonServer: @unchecked Sendable {
             }
             let block = locked { IPGuardPolicy.mustBlock(state.ipGuard?.status ?? .off) }
             let blockV6 = locked { config.ipGuardSettings.enabled && state.ipGuard?.report?.context.checkIPv6 != true }
-            try pf.loadAnchor(rules: pf.generateRules(targetIPs: block ? cachedTargets.union(cachedDirectTargets) : cachedTargets,
+            try pf.loadAnchor(rules: pf.generateRules(targetIPs: block ? guardedTargets.union(cachedDirectTargets) : guardedTargets,
                 vpnEndpoints: endpoints, blockAllTargets: block, blockIPv6Targets: blockV6, ipCheckSourceIPs: cachedIPSources))
-            if block { _ = pf.killStates(to: cachedTargets.union(cachedDirectTargets), sparing: cachedEndpoints) }
-            locked { state.ipGuard?.trafficBlocked = block; state.ipGuard?.ipv6Blocked = block || blockV6 }
+            if !pendingGoogleStateKills.isEmpty, !pf.killStates(to: pendingGoogleStateKills, sparing: cachedEndpoints) {
+                throw NSError(domain: "GoogleFiltering", code: 1, userInfo: [NSLocalizedDescriptionKey: "Не удалось закрыть прежние соединения Google."])
+            }
+            pendingGoogleStateKills = []
+            if block { _ = pf.killStates(to: guardedTargets.union(cachedDirectTargets), sparing: cachedEndpoints) }
+            locked { state.ipGuard?.trafficBlocked = block; state.ipGuard?.ipv6Blocked = block || blockV6; state.googleDNSFallback = !googleFallback.isEmpty }
         } catch {
             let message = error.localizedDescription
             locked {
                 state.lastError = message
+                state.leakProbePassed = false
                 state.pfRuleCount = 0
                 state.pfAttachMode = .none
             }
@@ -480,6 +503,12 @@ final class DaemonServer: @unchecked Sendable {
         if tick % 120 == 0 {
             pfQueue.async { [self] in
                 guard locked({ state.isGuardActive && !state.isPaused }) else { return }
+                if locked({ config.googleFilteringMode == .resolvedAddresses && !config.browserProtection.effectiveServices(native: config.services).isDisjoint(with: GoogleFilteringPolicy.services) }) {
+                    // Reevaluate DNS fallback without retaining its broad ranges
+                    // in the monotonically growing exact-address cache.
+                    _ = applyGuard()
+                    return
+                }
                 let settings = locked { (Array(config.browserProtection.effectiveServices(native: config.services)), config.directDomains, config.additionalVPNHosts) }
                 let addresses = TargetDomains.resolveRoutingIPs(services: Set(settings.0), directDomains: settings.1, additionalVPNHosts: settings.2)
                 cachedTargets.formUnion(addresses)
@@ -493,10 +522,11 @@ final class DaemonServer: @unchecked Sendable {
         guard locked({ state.isGuardActive && !state.isPaused }) else {
             locked { state.ipGuard?.trafficBlocked = false }; return
         }
-        guard !cachedTargets.isEmpty else { _ = applyGuard(); return }
+        guard !cachedTargets.isEmpty || !cachedGoogleFallback.isEmpty else { _ = applyGuard(); return }
         let block = locked { IPGuardPolicy.mustBlock(state.ipGuard?.status ?? .off) }
         let blockV6 = locked { config.ipGuardSettings.enabled && state.ipGuard?.report?.context.checkIPv6 != true }
-        let targets = block ? cachedTargets.union(cachedDirectTargets) : cachedTargets
+        let guardedTargets = cachedTargets.union(cachedGoogleFallback)
+        let targets = block ? guardedTargets.union(cachedDirectTargets) : guardedTargets
         do {
             try PFController.shared.loadAnchor(rules: PFController.shared.generateRules(targetIPs: targets,
                 vpnEndpoints: cachedEndpoints, blockAllTargets: block, blockIPv6Targets: blockV6, ipCheckSourceIPs: cachedIPSources))
@@ -690,6 +720,24 @@ final class DaemonServer: @unchecked Sendable {
                 return IPCResponse(success: result.ok, message: result.message, state: snapshot())
             }
             return IPCResponse(success: true, message: "Настройки браузеров сохранены", state: snapshot())
+
+        case .configureGoogleFiltering(let mode):
+            let previous = locked { config.googleFilteringMode }
+            locked { config.googleFilteringMode = mode; config.save(); state.googleFilteringMode = mode; state.googleDNSFallback = false }
+            if locked({ state.isGuardActive && !state.isPaused }) {
+                let result = pfQueue.sync {
+                    let result = applyGuard()
+                    if previous == .resolvedAddresses, mode == .strict, result.ok,
+                       !PFController.shared.killStates(to: cachedTargets.union(cachedGoogleFallback), sparing: cachedEndpoints) {
+                        pendingGoogleStateKills.formUnion(cachedTargets.union(cachedGoogleFallback))
+                        locked { state.lastError = "Не удалось закрыть прежние соединения Google."; state.leakProbePassed = false }
+                        return (ok: false, message: "Не удалось закрыть прежние соединения Google.")
+                    }
+                    return result
+                }
+                return IPCResponse(success: result.ok, message: result.message, state: snapshot())
+            }
+            return IPCResponse(success: true, message: "Настройка Google сохранена", state: snapshot())
 
         case .testIPGate:
             let result = pfQueue.sync { PFController.shared.testIPGate(interface: NetworkGuard.shared.checkRoute().interface, sparing: cachedEndpoints) }
