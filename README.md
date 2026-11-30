@@ -24,7 +24,7 @@ A native macOS menu bar app that blocks direct connections to selected AI servic
 - Administrator authorization to install or remove the privileged helper.
 - For building: Swift 6+ in Xcode or Apple Command Line Tools, plus the developer tools' Python 3 for packaging/tests.
 
-There are no third-party Swift package dependencies. Runtime components use native macOS frameworks and the system `curl`, PF and launchd tools. The prebuilt local preview is **arm64 (Apple Silicon)**. Intel source builds are included in CI configuration; do not treat them as verified until CI passes.
+There are no third-party Swift package dependencies. Runtime components use native macOS frameworks and the system `curl`, PF and launchd tools. The prebuilt local preview is **arm64 (Apple Silicon)**. [Apple Silicon and Intel source builds and tests passed on GitHub](https://github.com/ivan-vainberg/claude-schleuse/actions/runs/46327500213). The downloadable app remains arm64.
 
 ## Build and install
 
@@ -71,7 +71,7 @@ External IP requests disclose your egress address to public HTTPS services: iden
 
 Rules match IP addresses, not browser tabs or executable identities. Shared CDN ranges can affect other sites. Direct-domain exceptions cannot override an address still protected by another selected service. DNS, cookies and geolocation permissions are outside this app's scope. Protection is not guaranteed before the helper starts after boot.
 
-The core has 53 automated tests; maintenance tests exercise the uninstaller against a disposable filesystem and mocked system commands. Live IPv4 blocking and a strict TUN block were confirmed with kernel counters on the development Mac. Clean installation on another Mac, live IPv6 and the final build's disruptive network/sleep/reboot scenarios remain pending. See [the validation matrix](docs/TESTING.md).
+The core has 53 automated tests; maintenance tests exercise the uninstaller against a disposable filesystem and mocked system commands. Live IPv4 blocking and a strict TUN block were confirmed with kernel counters on the development Mac. [Clean helper installation, reinstallation and removal passed on a disposable hosted Mac](https://github.com/ivan-vainberg/claude-schleuse/actions/runs/46327581256). Interactive authorization/Gatekeeper checks, live IPv6, Intel GUI runtime and the final build's disruptive network/sleep/reboot scenarios remain pending. See [the validation matrix](docs/TESTING.md).
 
 ## License and attribution
 
