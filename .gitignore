@@ -1,0 +1,13 @@
+.secrets/
+.env
+.env.*
+!.env.example
+*.local.json
+config/polza-setup.json
+work/
+.build/
+outputs/
+.swiftpm/
+.DS_Store
+__pycache__/
+*.pyc
