@@ -12,6 +12,21 @@ func L(_ key: String) -> String {
 
 private enum EnglishStrings {
     static let values: [String: String] = [
+        "Среда": "Workspace",
+        "Виртуальная среда": "Virtual workspace",
+        "Отдельная macOS для ИИ-приложений и проектов.": "A separate macOS for AI applications and projects.",
+        "Папка среды": "Workspace folder",
+        "Язык гостевой macOS": "Guest macOS language",
+        "Открыть виртуальную среду": "Open virtual workspace",
+        "Компонент виртуальной среды отсутствует.": "The virtual workspace component is missing.",
+        "Гостевые приложения, VPN и рабочие файлы находятся внутри этой системы.": "Guest applications, VPN and working files are kept inside this system.",
+        "Изоляция": "Isolation",
+        "Общие папки": "Shared folders",
+        "Не подключены": "Not connected",
+        "Общий буфер обмена": "Shared clipboard",
+        "Камера и микрофон": "Camera and microphone",
+        "Не передаются": "Not passed through",
+        "Сеть новой среды выключена. NAT можно включить отдельно в её настройках.": "New workspaces start offline. NAT can be enabled separately in workspace settings.",
         "Системные записи macOS": "macOS system records",
         "Для чтения разрешите Claude Schleuse полный доступ к диску в macOS.": "To read these records, allow Full Disk Access for Claude Schleuse in macOS.",
         "Сохранённые записи не доказывают фактический доступ. Отсутствие записи не означает запрет.": "Saved records do not prove effective access. A missing record does not mean access is denied.",

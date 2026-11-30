@@ -1,0 +1,227 @@
+import AppKit
+import Foundation
+@preconcurrency import Virtualization
+import SchleuseVMCore
+
+#if arch(arm64)
+@MainActor
+final class VMController: NSObject, ObservableObject, @preconcurrency VZVirtualMachineDelegate {
+    static let shared = VMController()
+    @Published var directory = VMPreferences.directory.path
+    @Published var plan = VMPlan()
+    @Published var imageURL: URL?
+    @Published var imageVersion = ""
+    @Published var workspace: URL?
+    @Published var manifest: VMManifest?
+    @Published var virtualMachine: VZVirtualMachine?
+    @Published var busy = false
+    @Published var running = false
+    @Published var paused = false
+    @Published var progress: Double?
+    @Published var status = ""
+    @Published var error: String?
+    @Published var incomingImageBytes: UInt64?
+    let supported = VZVirtualMachine.isSupported
+    private var image: VZMacOSRestoreImage?
+    private var installer: VZMacOSInstaller?
+    private var observation: NSKeyValueObservation?
+    private var lease: VMWorkspaceLease?
+    private var download: VMImageDownload?
+    private var latestImage: VZMacOSRestoreImage?
+    private var imageTimer: Timer?
+
+    override init() {
+        super.init()
+        if let saved = VMPreferences.defaults.string(forKey: "lastWorkspace"),
+           let value = try? VMStorage.read(from: URL(fileURLWithPath: saved)) {
+            workspace = URL(fileURLWithPath: saved); manifest = value; plan = value.plan
+        }
+        checkIncomingImage()
+        imageTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkIncomingImage() }
+        }
+    }
+    private func checkIncomingImage() {
+        guard !busy, imageURL == nil, let saved = VMPreferences.defaults.string(forKey: "restoreImage") else { return }
+        if FileManager.default.fileExists(atPath: saved) { Task { await loadImage(URL(fileURLWithPath: saved)) }; incomingImageBytes = nil }
+        else {
+            incomingImageBytes = (try? FileManager.default.attributesOfItem(atPath: saved + ".download")[.size] as? NSNumber)?.uint64Value
+            let progressFile = URL(fileURLWithPath: saved + ".progress.json")
+            if (try? VMStorage.requireFile(progressFile, maximumBytes: 4096)) != nil,
+               let data = try? Data(contentsOf: progressFile),
+               let state = try? JSONDecoder().decode(ExternalImageProgress.self, from: data), state.total > 0,
+               state.total <= 137_438_953_472, state.received <= state.total {
+                incomingImageBytes = max(incomingImageBytes ?? 0, state.received)
+            }
+        }
+    }
+    func chooseDirectory() {
+        guard !busy, !running else { return }
+        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            directory = url.path; VMPreferences.defaults.set(directory, forKey: "storageDirectory")
+        }
+    }
+    func selectImage() {
+        guard !busy else { return }
+        let panel = NSOpenPanel(); panel.canChooseFiles = true; panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url { Task { await loadImage(url) } }
+    }
+    func loadImage(_ url: URL) async {
+        guard !busy else { return }; busy = true; error = nil
+        defer { busy = false }
+        do {
+            try VMStorage.requireFile(url)
+            let loaded = try await VZMacOSRestoreImage.image(from: url)
+            guard loaded.mostFeaturefulSupportedConfiguration != nil else { throw VMStorageError.invalidResources }
+            image = loaded; imageURL = url
+            VMPreferences.defaults.set(url.path, forKey: "restoreImage")
+            let v = loaded.operatingSystemVersion
+            imageVersion = "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion) (\(loaded.buildVersion))"
+            status = VML("Образ готов")
+        } catch { self.error = error.localizedDescription }
+    }
+    func fetchImage() {
+        guard !busy, incomingImageBytes == nil else { return }; busy = true; error = nil; status = VML("Получаем образ Apple…")
+        Task {
+            do {
+                let latest = try await VZMacOSRestoreImage.latestSupported
+                latestImage = latest
+                let base = try VMStorage.checkedDirectory(URL(fileURLWithPath: directory))
+                let folder = try VMStorage.checkedDirectory(base.appendingPathComponent("Installers", isDirectory: true))
+                let build = latest.buildVersion.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
+                guard !build.isEmpty else { throw VMStorageError.invalidWorkspace }
+                let destination = folder.appendingPathComponent("macOS-\(build).ipsw")
+                if FileManager.default.fileExists(atPath: destination.path) { busy = false; await loadImage(destination); return }
+                let downloader = try VMImageDownload(source: latest.url, destination: destination, progress: { [weak self] value in
+                    Task { @MainActor in self?.progress = value }
+                }, completion: { [weak self] result in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        self.download = nil; self.progress = nil; self.busy = false
+                        switch result {
+                        case .success(let url): await self.loadImage(url)
+                        case .failure(let error): self.error = error.localizedDescription; self.status = ""
+                        }
+                    }
+                })
+                download = downloader; downloader.start()
+            } catch { self.error = error.localizedDescription; busy = false; status = "" }
+        }
+    }
+    func cancelDownload() { download?.cancel() }
+    var downloading: Bool { download != nil }
+    func createAndInstall() {
+        guard !busy, !running, manifest?.phase != .ready, let image, let imageURL,
+              let requirements = image.mostFeaturefulSupportedConfiguration else { return }
+        busy = true; error = nil; progress = 0; status = VML("Создаём виртуальный диск…")
+        let selectedPlan = plan
+        let directoryURL = URL(fileURLWithPath: directory)
+        let existingWorkspace = workspace
+        Task {
+            let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Installing guest macOS")
+            defer { ProcessInfo.processInfo.endActivity(activity) }
+            do {
+                try selectedPlan.validate(hostMemory: ProcessInfo.processInfo.physicalMemory, hostCPUs: ProcessInfo.processInfo.processorCount,
+                    minimumCPUs: requirements.minimumSupportedCPUCount, minimumMemory: requirements.minimumSupportedMemorySize)
+                var value = try existingWorkspace.map { try VMStorage.read(from: $0) } ?? VMManifest(plan: selectedPlan, macOSBuild: image.buildVersion)
+                guard value.macOSBuild == image.buildVersion, value.plan.diskGiB == selectedPlan.diskGiB else { throw VMStorageError.invalidResources }
+                value.plan = selectedPlan
+                let initialValue = value
+                let newWorkspace: URL
+                if let existingWorkspace { newWorkspace = existingWorkspace }
+                else { newWorkspace = try await Task.detached(priority: .utility) { try VMStorage.create(in: directoryURL, manifest: initialValue) }.value }
+                workspace = newWorkspace; manifest = value
+                VMPreferences.defaults.set(newWorkspace.path, forKey: "lastWorkspace")
+                lease = try VMWorkspaceLease(bundle: newWorkspace)
+                if existingWorkspace == nil { try VMConfiguration.prepareIdentity(in: newWorkspace, image: image) }
+                let configuration = try VMConfiguration.make(bundle: newWorkspace, manifest: value)
+                let machine = VZVirtualMachine(configuration: configuration)
+                machine.delegate = self; virtualMachine = machine
+                value.phase = .installing; try VMStorage.write(value, to: newWorkspace); manifest = value
+                let newInstaller = VZMacOSInstaller(virtualMachine: machine, restoringFromImageAt: imageURL)
+                installer = newInstaller; status = VML("Устанавливаем macOS…")
+                observation = newInstaller.progress.observe(\.fractionCompleted, options: [.initial, .new]) { [weak self] p, _ in
+                    let fraction = p.fractionCompleted
+                    Task { @MainActor in self?.progress = fraction }
+                }
+                try await newInstaller.install()
+                value.phase = .ready; try VMStorage.write(value, to: newWorkspace); manifest = value
+                status = VML("macOS установлена"); progress = nil
+                observation = nil; installer = nil; virtualMachine = nil; lease = nil; busy = false
+            } catch {
+                self.error = error.localizedDescription; busy = false; progress = nil
+                observation = nil; installer = nil; virtualMachine = nil; lease = nil
+                if var value = manifest, let workspace { value.phase = .failed; try? VMStorage.write(value, to: workspace); manifest = value }
+            }
+        }
+    }
+    func openWorkspace() {
+        guard !busy, !running else { return }
+        let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = true; panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let value = try VMStorage.read(from: url); try VMStorage.validateFiles(in: url, manifest: value)
+                guard value.phase == .ready else { throw VMStorageError.invalidWorkspace }
+                workspace = url; manifest = value; plan = value.plan; error = nil; status = ""
+                VMPreferences.defaults.set(url.path, forKey: "lastWorkspace")
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+    func newWorkspace() {
+        guard !busy, !running else { return }
+        workspace = nil; manifest = nil; status = ""; error = nil
+        VMPreferences.defaults.removeObject(forKey: "lastWorkspace")
+    }
+    func start() {
+        guard !busy, !running, let workspace, var value = manifest, value.phase == .ready else { return }
+        busy = true; error = nil
+        Task {
+            do {
+                try plan.validate(hostMemory: ProcessInfo.processInfo.physicalMemory, hostCPUs: ProcessInfo.processInfo.processorCount)
+                value.plan = plan
+                lease = try VMWorkspaceLease(bundle: workspace)
+                let configuration = try VMConfiguration.make(bundle: workspace, manifest: value)
+                try VMStorage.write(value, to: workspace); manifest = value
+                let machine = VZVirtualMachine(configuration: configuration)
+                machine.delegate = self; virtualMachine = machine
+                try await machine.start()
+                running = true; paused = false; busy = false; status = VML("Среда работает")
+            } catch { self.error = error.localizedDescription; busy = false; virtualMachine = nil; lease = nil }
+        }
+    }
+    func pauseOrResume() {
+        guard !busy, running, let virtualMachine else { return }; busy = true
+        Task {
+            do {
+                if paused { try await virtualMachine.resume() } else { try await virtualMachine.pause() }
+                paused.toggle(); status = VML(paused ? "Среда приостановлена" : "Среда работает")
+            } catch { self.error = error.localizedDescription }
+            busy = false
+        }
+    }
+    func requestShutdown() {
+        guard !busy, running, !paused, let virtualMachine else { return }
+        do { try virtualMachine.requestStop(); status = VML("Ожидаем завершение macOS…") }
+        catch { self.error = error.localizedDescription }
+    }
+    func forceStop() {
+        guard !busy, running, let virtualMachine else { return }
+        let alert = NSAlert(); alert.messageText = VML("Принудительно выключить среду?")
+        alert.informativeText = VML("Несохранённые данные гостевой системы могут быть потеряны.")
+        alert.addButton(withTitle: VML("Отмена")); alert.addButton(withTitle: VML("Выключить"))
+        guard alert.runModal() == .alertSecondButtonReturn else { return }; busy = true
+        Task {
+            do { try await virtualMachine.stop(); stopped() } catch { self.error = error.localizedDescription; busy = false }
+        }
+    }
+    func guestDidStop(_ virtualMachine: VZVirtualMachine) { if installer == nil { stopped() } }
+    func virtualMachine(_ virtualMachine: VZVirtualMachine, didStopWithError error: Error) {
+        if installer == nil { self.error = error.localizedDescription; stopped() }
+    }
+    private func stopped() { running = false; paused = false; busy = false; virtualMachine = nil; lease = nil; status = VML("Среда выключена") }
+}
+private struct ExternalImageProgress: Decodable { let received: UInt64; let total: UInt64 }
+#endif

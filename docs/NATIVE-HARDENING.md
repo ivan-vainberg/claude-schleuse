@@ -86,8 +86,8 @@ explanation: https://developer.apple.com/forums/thread/835851.
   rollback/removal and disruptive network checks were not performed by that update.
 
 Network disconnect, IPv6, sleep, reboot and fast-user-switching scenarios remain
-subject to the live validation matrix. Full native filesystem isolation and the
-later optional VM mode are not implemented by these changes.
+subject to the live validation matrix. Native filesystem enforcement for unrelated host applications is not implemented. The optional VM
+mode now has its own development notes in `VIRTUAL-WORKSPACE.md`.
 
 Build 18 validation: 65 Swift tests and 12 isolated maintenance tests passed.
 The two tests solely for the removed manual checklist were removed with that

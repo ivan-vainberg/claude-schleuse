@@ -1,0 +1,75 @@
+# Virtual workspace — local preview
+
+The optional Workspace page opens an unprivileged nested application, also named
+Claude Schleuse. Its separate bundle identifier keeps VM preferences and
+privileges distinct from the firewall GUI. Only this component receives
+`com.apple.security.virtualization`. There is no additional launch daemon, login
+job, third-party virtualizer, service subscription or model API dependency.
+
+The previous working native app is tagged `working-1.5.21-before-vm`. VM work is
+on `codex/virtual-workspace`; it is not published to GitHub.
+
+## Storage and lifecycle
+
+Choose a storage directory in the workspace window. Installers are kept below
+`Installers`; each machine is a unique `Machines/<UUID>.schleusevm` package.
+Nothing formats or attaches the host's physical volume. Existing files are not
+overwritten. A disconnected external volume causes an error rather than creating
+a replacement directory on the internal disk.
+
+Each package contains a JSON manifest, a RAW virtual disk, hardware model, unique
+machine identifier and auxiliary storage. All files must remain together.
+An advisory lock prevents two application instances from writing the same disk.
+Symlinked and hard-linked device files, unsupported manifests and incorrectly
+sized disks are rejected. Copy or move packages only while the guest is stopped.
+New workspace does not delete the preceding package.
+
+The Apple restore-image API selects a compatible macOS release. Downloads accept
+Apple HTTPS sources without cookies or credentials and stream directly to the
+selected storage. Local IPSW files can also be selected. Installation validates
+Apple's hardware requirements before allocation. CPU, memory and network settings
+can change only while the guest is stopped; disk resizing is not implemented.
+The host retains at least 4 GiB of configured RAM headroom.
+
+Start, pause, resume and graceful guest shutdown are provided. Force power off
+requires explicit confirmation because guest data may be lost. Closing a window
+does not silently terminate a running guest; quitting during a running VM or an
+installation is refused. RAM-state persistence and snapshots are not implemented.
+
+## Isolation defaults
+
+- No guest network device. NAT is an explicit stopped-guest setting; NAT provides
+  Internet and local-network connectivity and is not itself a VPN.
+- No shared directories, clipboard agent, camera, audio input, host disks, USB
+  storage passthrough, virtual sockets, serial ports or bridged host interfaces.
+- Only the package's virtual disk and virtual display/keyboard/pointing devices,
+  plus a virtual entropy source.
+- New guest hardware identity; no host account, Apple ID, browser profile, project
+  folder or credentials are imported automatically.
+
+Install and configure the guest's VPN and AI applications inside guest macOS.
+Host PF rules have not been demonstrated as a complete guest traffic boundary.
+The guest language is selected in Setup Assistant; the initial plan records
+English, but no private NVRAM editing or fabricated OS-language check is used.
+Account passwords and license agreements remain user steps.
+
+The VM disk is not encrypted by this application. ExFAT storage does not provide
+APFS cloning or normal Unix permission enforcement. FileVault inside the guest,
+external-drive removal, host sleep/wake, NAT/VPN failure cases and recovery from
+host crashes require separate validation. No absolute isolation or account-ban
+avoidance guarantee is made.
+
+## Validation
+
+The signed capability probe confirmed virtualization support on the development
+Apple silicon Mac and obtained Apple's compatible restore-image metadata. A real
+workspace and disk were created on the selected external ExFAT SSD. Its platform,
+storage and graphics configuration passed `VZVirtualMachineConfiguration.validate()`;
+network, directory sharing, audio, console and socket arrays were checked empty.
+Unit tests cover resource limits, non-overwrite behavior, invalid metadata,
+device links and sizes, concurrent writers, absent volumes and download origins.
+Guest installation and boot are recorded only after they have actually completed.
+
+Apple references: [macOS installation](https://developer.apple.com/documentation/virtualization/installing-macos-on-a-virtual-machine),
+[Virtualization entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.virtualization),
+[NAT attachment](https://developer.apple.com/documentation/virtualization/vznatnetworkdeviceattachment).

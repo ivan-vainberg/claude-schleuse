@@ -21,6 +21,7 @@ final class GuardModel: ObservableObject {
     @Published var busy = false
     @Published var message = ""
     @Published var error: String?
+    @Published var workspaceError: String?
     @Published var verifiedAt: Date?
     @Published var endpoint = ""
     @Published var showDetails = false
@@ -295,12 +296,13 @@ final class GuardModel: ObservableObject {
 }
 
 enum AppPage: String, CaseIterable {
-    case overview, protection, permissions, application
+    case overview, protection, permissions, workspace, application
     var title: String {
         switch self {
         case .overview: return L("Обзор")
         case .protection: return L("Защита")
         case .permissions: return L("Разрешения")
+        case .workspace: return L("Среда")
         case .application: return L("Приложение")
         }
     }
@@ -343,6 +345,7 @@ struct GuardView: View {
                 case .overview: overview
                 case .protection: protectionSettings
                 case .permissions: PermissionAuditView(model: model)
+                case .workspace: VirtualWorkspaceView(model: model)
                 case .application: applicationSettings
                 }
             }
