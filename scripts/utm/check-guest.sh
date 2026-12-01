@@ -4,8 +4,8 @@ set -eu
 stage=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 echo '=== private interface and firewall ==='
 /sbin/ifconfig en0 | /usr/bin/head -12
-/sbin/pfctl -s info 2>&1 | /usr/bin/grep 'Status:'
-/sbin/pfctl -a com.apple/claude_schleuse_guest -s rules 2>&1 | /usr/bin/grep -E '49572|block drop quick on en0'
+/usr/bin/sudo /sbin/pfctl -s info | /usr/bin/grep 'Status: Enabled'
+/usr/bin/sudo /sbin/pfctl -a com.apple/claude_schleuse_guest -s rules | /usr/bin/grep -E '49572|block drop quick on en0'
 echo '=== public route ==='
 /sbin/route -n get 1.1.1.1 | /usr/bin/grep -E 'gateway:|interface:'
 echo '=== VPN exit ==='
@@ -26,10 +26,9 @@ if /usr/bin/curl -4 --interface en0 -fsS --connect-timeout 3 --max-time 4 https:
     exit 1
 fi
 echo 'PASS: direct Ethernet blocked'
-echo '=== IPv6 ==='
-if /usr/bin/curl -6 -fsS --max-time 10 https://api64.ipify.org; then
-    echo
-    echo 'IPv6 is available: verify its country separately.'
-else
-    echo 'IPv6 has no public route.'
+echo '=== public IPv6 route must be absent ==='
+if /sbin/route -n get -inet6 2606:4700:4700::1111; then
+    echo 'FAIL: a public IPv6 destination has a route in the IPv4-only guest'
+    exit 1
 fi
+echo 'PASS: no route to the public IPv6 test address'
