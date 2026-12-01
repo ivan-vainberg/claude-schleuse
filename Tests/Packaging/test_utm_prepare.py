@@ -57,6 +57,17 @@ class UTMPreparationTests(unittest.TestCase):
         self.assertEqual((self.output / "host/host.json").stat().st_mode & 0o777, 0o600)
         self.assertTrue((self.output / "guest/Check Guest Network.command").exists())
 
+    def test_new_guest_tun_routes_only_ipv4_to_host_relay(self):
+        self.prepare()
+        guest = json.loads((self.output / "guest/guest.json").read_text())
+        tun, = guest["inbounds"]
+        self.assertEqual(tun["address"], ["172.30.254.1/30"])
+        self.assertTrue(tun["auto_route"])
+        relay, = guest["outbounds"]
+        self.assertEqual((relay["server"], relay["server_port"]), ("192.168.160.1", 49572))
+        self.assertEqual(guest["route"]["final"], relay["tag"])
+        self.assertEqual(guest["dns"]["servers"][0]["detour"], relay["tag"])
+
     def test_rejects_nonisolated_adapter_and_existing_output(self):
         self.config["Network"] = [{"Mode": "Shared", "MacAddress": "5a:26:17:06:04:cc"}]
         self.save_config()

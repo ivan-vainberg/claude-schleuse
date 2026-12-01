@@ -14,6 +14,7 @@ test -f "$stage/guest.json" && test -x "$stage/sing-box"
 
 # Set the private gateway before starting the TUN. This also survives reboot.
 /usr/sbin/networksetup -setmanual "$service" 192.168.160.2 255.255.255.0 192.168.160.1
+/usr/sbin/networksetup -setv6off "$service"
 /usr/sbin/networksetup -setdnsservers "$service" 1.1.1.1
 /usr/bin/install -d -o root -g wheel -m 0755 "$base"
 /usr/bin/install -o root -g wheel -m 0755 "$stage/sing-box" "$stage/guest-network.sh" "$base/"

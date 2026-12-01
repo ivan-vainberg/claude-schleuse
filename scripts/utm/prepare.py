@@ -105,7 +105,9 @@ def prepare(package, binary, license_file, profile, output):
             "dns": {"servers": [{"type": "udp", "tag": "vpn-dns", "server": "1.1.1.1",
                                  "detour": "host-gateway"}], "final": "vpn-dns"},
             "inbounds": [{"type": "tun", "tag": "guest-tun", "interface_name": "utun19",
-                          "address": ["172.30.254.1/30", "fd71:ab32:9011::1/126"],
+                          # This Happ profile has a working IPv4 exit. Advertising IPv6
+                          # lets Chromium start TLS on a path the relay cannot complete.
+                          "address": ["172.30.254.1/30"],
                           "mtu": 1400, "auto_route": True, "stack": "mixed"}],
             "outbounds": [{"type": "shadowsocks", "tag": "host-gateway", "server": RELAY_IP,
                            "server_port": RELAY_PORT, "bind_interface": "en0", "udp_over_tcp": True,
