@@ -33,13 +33,13 @@ IPv6 and Intel GUI use remains incomplete. The app is ad-hoc signed and not
 notarized. Existing browser and host protection remain IP-based, not process
 isolation.
 
-## Verification before publication
+## Verification
 
 - Public source and package-maintenance tests passed locally.
 - Swift core tests passed locally (75 tests).
 - Apple Silicon release build and strict/deep code-signature verification passed
-  locally. GitHub's Apple Silicon and Intel matrix must pass on this commit before
-  the draft is published.
+  locally. [GitHub's Apple Silicon and Intel matrix](https://github.com/ivan-vainberg/claude-schleuse/actions/runs/46673041877)
+  passed with 75 Swift and 14 packaging tests on each runner.
 
 **По-русски:** сборка 37 переводит виртуальную среду на отдельное приложение
 UTM. Вкладка показывает требования к машине и состояние шлюза; настройка

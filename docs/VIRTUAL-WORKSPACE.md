@@ -1,4 +1,4 @@
-> Historical record of the retired built-in virtual machine through build 33. Build 34 uses the separate UTM application. Networking observations below concern the retired implementation.
+> Historical record of the retired built-in virtual machine through build 33. From build 34 onward, the app uses UTM. Networking observations below concern the retired implementation; use [the UTM installation guide](UTM-NEW-INSTALL.md) for the current workflow.
 
 # Virtual workspace — local preview
 
@@ -24,8 +24,9 @@ Existing VM preferences and disk packages are reused. There is no additional
 launch daemon, login job, third-party virtualizer, service subscription or model
 API dependency.
 
-The previous working native app is tagged `working-1.5.21-before-vm`. VM work is
-on `codex/virtual-workspace`; it is not published to GitHub.
+At the time of this historical test, the previous working native app was tagged
+`working-1.5.21-before-vm` and VM work was still unpublished. The UTM replacement
+was subsequently published as [build 37](../README.md).
 
 ## Storage and lifecycle
 
