@@ -1,0 +1,4 @@
+pass out quick on $guest_if inet proto udp from any port 68 to { 255.255.255.255, 192.168.160.1 } port 67 no state
+pass in quick on $guest_if inet proto udp from any port 67 to any port 68 no state
+pass out quick on $guest_if inet proto tcp from any to 192.168.160.1 port 49572 flags S/SA keep state (if-bound)
+block drop quick on $guest_if all

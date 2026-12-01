@@ -7,7 +7,7 @@ enum AppLanguage: String, CaseIterable {
 
 func L(_ key: String) -> String {
     guard UserDefaults.standard.string(forKey: "appLanguage") == "en" else { return key }
-    return EnglishStrings.values[key] ?? VMEnglish.values[key] ?? key
+    return EnglishStrings.values[key] ?? key
 }
 
 private enum EnglishStrings {
@@ -25,7 +25,41 @@ private enum EnglishStrings {
         "Настройка Google сохранена": "Google filtering saved",
         "Не удалось закрыть прежние соединения Google.": "Could not close previous Google connections.",
 
-        "Среда": "Workspace",
+        "Шлюз UTM": "UTM gateway",
+        "Сеть виртуальной машины": "Virtual machine network",
+        "Адаптер UTM": "UTM adapter",
+        "Конфигурация недоступна": "Configuration unavailable",
+        "Apple · один Host Only": "Apple · one Host Only adapter",
+        "Нужны Apple и один Host Only": "Requires Apple and one Host Only adapter",
+        "Туннель в госте": "Guest tunnel",
+        "Проверяется внутри VM": "Check inside the VM",
+        "Шлюз на Маке не подтверждает маршрут Safari, DNS и UDP внутри гостя.": "The host gateway does not verify Safari, DNS or UDP routing inside the guest.",
+        "Порядок новой установки": "New installation steps",
+        "Показать комплект установки": "Show installation kit",
+        "1. Создайте macOS в UTM с одним адаптером Host Only и выберите её пакет выше.": "1. Create a macOS VM in UTM with one Host Only adapter and select its package above.",
+        "2. Подключите профиль Happ «Claude Schleuse VPN - UK · UTM» и установите шлюз на Маке.": "2. Connect the Happ “Claude Schleuse VPN - UK · UTM” profile and install the host gateway.",
+        "3. В госте запустите Install Guest Network.command из временной общей папки.": "3. Run Install Guest Network.command in the guest from a temporary shared folder.",
+        "4. Запустите Check Guest Network.command, проверьте IP в Safari и удалите общую папку.": "4. Run Check Guest Network.command, check the IP in Safari and remove the shared folder.",
+        "Регион Google зависит от выходного IP VPN; переустановка macOS его не меняет.": "Google's region depends on the VPN exit IP; reinstalling macOS does not change it.",
+        "Не настроен для этой машины": "Not configured for this machine",
+        "Служба шлюза недоступна": "Gateway service unavailable",
+        "Принимает подключения Host Only": "Listening on the host-only link",
+        "Закрыт. Выберите профиль Happ для UTM": "Closed. Select the UTM profile in Happ",
+        "Закрыт. Проверьте защиту основного Mac": "Closed. Check host protection",
+        "Закрыт. На Mac включена маршрутизация": "Closed. Host IP forwarding is enabled",
+        "Ожидает сеть Host Only этой машины": "Waiting for this machine’s host-only network",
+        "Открыть библиотеку UTM": "Open UTM Library",
+        "Виртуальная машина": "Virtual machine",
+        "Не выбрана": "None selected",
+        "Открыть машину в UTM": "Open machine in UTM",
+        "Показать в Finder": "Show in Finder",
+        "Защита основного Mac": "Host Mac protection",
+        "Маршрут гостевой macOS проверяется отдельно.": "Verify the network route inside the guest separately.",
+        "Машина недоступна. Подключите диск или выберите другой пакет UTM.": "Machine unavailable. Connect the drive or choose another UTM package.",
+        "Установите UTM в папку «Программы».": "Install UTM in the Applications folder.",
+        "Выбрать…": "Choose…",
+        "Интерфейс VPN": "VPN interface",
+        "Состояние": "Status",
         "Виртуальная среда": "Virtual workspace",
         "Отдельная macOS для ИИ-приложений и проектов.": "A separate macOS for AI applications and projects.",
         "Папка среды": "Workspace folder",

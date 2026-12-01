@@ -1,3 +1,5 @@
+> Historical record of the retired built-in virtual machine through build 33. Build 34 uses the separate UTM application. Networking observations below concern the retired implementation.
+
 # Virtual workspace — local preview
 
 > **Live acceptance interrupted (2026-12-01).** The host froze during the
@@ -284,7 +286,7 @@ unit or component checks.
 
 After the external SSD was reconnected, the existing ready workspace and IPSW
 were found at their expected sizes. Native folder selection restored access to
-`/Volumes/vnbrg_500/ai`; no VM was recreated or disk formatted. Installed build
+the external SSD; no VM was recreated or disk formatted. Installed build
 31 booted this raw ExFAT workspace to the real Setup Assistant welcome screen
 through the existing utun7 tunnel. Pause was then confirmed both by the console
 subtitle and the main settings' enabled Continue button. Guest setup was not

@@ -7,6 +7,7 @@ import ServiceManagement
 final class GuardModel: ObservableObject {
     static let shared = GuardModel()
     @Published var page: AppPage = .overview
+    @Published var utmWorkspaceError: String?
     @Published var protectionFocus: String?
     @Published var installed = false
     @Published var state: SchleuseState? {
@@ -313,7 +314,7 @@ enum AppPage: String, CaseIterable {
         case .overview: return L("Обзор")
         case .protection: return L("Защита")
         case .permissions: return L("Разрешения")
-        case .workspace: return L("Среда")
+        case .workspace: return "UTM"
         case .application: return L("Приложение")
         }
     }
@@ -349,7 +350,7 @@ struct GuardView: View {
                 case .overview: overview
                 case .protection: protectionSettings
                 case .permissions: PermissionAuditView(model: model)
-                case .workspace: VirtualWorkspaceView()
+                case .workspace: UTMWorkspaceView(model: model)
                 case .application: applicationSettings
                 }
             }
