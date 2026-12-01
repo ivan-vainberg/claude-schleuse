@@ -7,6 +7,7 @@ import ServiceManagement
 final class GuardModel: ObservableObject {
     static let shared = GuardModel()
     @Published var page: AppPage = .overview
+    @Published var utmWorkspaceError: String?
     @Published var protectionFocus: String?
     @Published var installed = false
     @Published var state: SchleuseState? {
@@ -29,6 +30,16 @@ final class GuardModel: ObservableObject {
     @Published var newVPN = ""
     @Published var lastCheckAt: Date?
     @Published var startupInProgress = false
+    @Published var permissionAudit: PermissionAuditPreferences = {
+        guard let data = UserDefaults.standard.data(forKey: "permissionAudit"),
+              let value = try? JSONDecoder().decode(PermissionAuditPreferences.self, from: data) else { return .init() }
+        return value
+    }() { didSet { permissionAuditPreferencesChanged() } }
+    @Published var permissionReport: PermissionAuditReport?
+    @Published var auditingPermissions = false
+    @Published var selectedPermissionApplication = "Claude"
+    var permissionAuditGeneration = 0
+    var lastPermissionAuditAttempt: Date?
     @Published var launchAtLogin = false
     @Published var loginNeedsApproval = false
     @Published var changingLoginItem = false
@@ -67,11 +78,28 @@ final class GuardModel: ObservableObject {
     private var refreshing = false
     private var loadedEndpoint = false
     private var startupAttempted = false
-    private let preview = CommandLine.arguments.contains("--preview")
+    private let preview = CommandLine.arguments.contains("--preview") || Bundle.main.bundleIdentifier?.hasSuffix(".preview") == true
+    var isPreview: Bool { preview }
+    var managementUpgradeRequired: Bool { installed && state != nil && state?.managementAuthorizationVersion != 1 }
+    var managementRefusal: String? {
+        managementUpgradeRequired ? L("Обновите службу защиты для этой версии приложения.") : nil
+    }
 
     var refusal: String? { LaunchReadiness.refusal(state: state, installed: installed, verifiedAt: verifiedAt) }
     var ready: Bool { refusal == nil }
     var protection: ProtectionStatus { .resolve(installed: installed, state: state) }
+    var protectionColor: NSColor {
+        if startupInProgress { return .systemBlue }
+        if state?.ipGuard?.trafficBlocked == true { return .systemRed }
+        if state?.googleDNSFallback == true, state?.isGuardActive == true, state?.isPaused != true { return .systemOrange }
+        if protection == .active, ipCheckEnabled, ipRefusal != nil { return .systemOrange }
+        switch protection {
+        case .active: return .systemGreen
+        case .off, .notInstalled: return .systemGray
+        case .needsCheck, .unavailable: return .systemRed
+        case .paused, .vpnMissing: return .systemOrange
+        }
+    }
     var statusTitle: String {
         if startupInProgress { return L("Включаем защиту") }
         if state?.ipGuard?.trafficBlocked == true { return L("Трафик заблокирован") }
@@ -124,6 +152,7 @@ final class GuardModel: ObservableObject {
     func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
 
     func refresh() {
+        refreshPermissionAudit()
         refreshLoginItem()
         guard !busy, !refreshing else { return }
         guard !preview else { installed = false; return }
@@ -144,6 +173,7 @@ final class GuardModel: ObservableObject {
 
     func command(_ command: IPCCommand, verify: Bool = false) {
         guard !busy, !preview else { return }
+        if !command.isReadOnly, let reason = managementRefusal { error = reason; return }
         busy = true; error = nil; verifiedAt = nil
         Task {
             let reply = await Task.detached { SchleuseClient.send(command) }.value
@@ -167,6 +197,9 @@ final class GuardModel: ObservableObject {
             let result = await Task.detached { () -> IPCResponse? in
                 var configured = SchleuseClient.send(.status, timeout: 3)
                 guard configured?.success == true else { return configured }
+                guard configured?.state?.managementAuthorizationVersion == 1 else {
+                    return IPCResponse(success: false, message: "Обновите службу защиты для этой версии приложения.", state: configured?.state)
+                }
                 // The app owns startup. Migrate the old independent helper boot option off.
                 if configured?.state?.enableAtBoot == true {
                     configured = SchleuseClient.send(.setBootProtection(enabled: false))
@@ -193,6 +226,7 @@ final class GuardModel: ObservableObject {
 
     func launchSelectedApplication() {
         guard !busy, !preview else { return }
+        if let reason = managementRefusal { error = reason; return }
         busy = true; error = nil; verifiedAt = nil
         let target = launchTarget
         Task {
@@ -274,11 +308,13 @@ final class GuardModel: ObservableObject {
 }
 
 enum AppPage: String, CaseIterable {
-    case overview, protection, application
+    case overview, protection, permissions, workspace, application
     var title: String {
         switch self {
         case .overview: return L("Обзор")
         case .protection: return L("Защита")
+        case .permissions: return L("Разрешения")
+        case .workspace: return "UTM"
         case .application: return L("Приложение")
         }
     }
@@ -287,19 +323,12 @@ enum AppPage: String, CaseIterable {
 struct GuardView: View {
     @StateObject private var model = GuardModel.shared
     private var statusColor: Color {
-        if model.startupInProgress { return .accentColor }
-        if model.state?.ipGuard?.trafficBlocked == true { return .red }
-        if model.protection == .active, model.ipCheckEnabled, model.ipRefusal != nil { return .orange }
-        switch model.protection {
-        case .active: return Color(nsColor: .systemGreen)
-        case .off, .notInstalled: return .secondary
-        case .needsCheck, .unavailable: return .red
-        case .paused, .vpnMissing: return .orange
-        }
+        Color(nsColor: model.protectionColor)
     }
     private var subtitle: String {
         if model.startupInProgress { return L("Проверяем блокировку прямого выхода.") }
         if model.ipCheckEnabled, model.ipRefusal != nil { return model.ipStatus }
+        if model.state?.googleDNSFallback == true, model.state?.isGuardActive == true, model.state?.isPaused != true { return L("DNS Google не подтверждён. Временно включены строгие диапазоны.") }
         switch model.protection {
         case .active: return L("Прямой выход заблокирован.")
         case .vpnMissing: return L("Подключите VPN. Прямой выход заблокирован.")
@@ -320,6 +349,8 @@ struct GuardView: View {
                 switch model.page {
                 case .overview: overview
                 case .protection: protectionSettings
+                case .permissions: PermissionAuditView(model: model)
+                case .workspace: UTMWorkspaceView(model: model)
                 case .application: applicationSettings
                 }
             }
@@ -373,7 +404,7 @@ struct GuardView: View {
                 if let error = model.registrationError ?? model.error {
                     Text(L(error)).font(.system(size: 12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 }
-                if model.installed, let version = model.state?.helperVersion, version != "1.5" {
+                if model.managementUpgradeRequired || (model.installed && model.state?.helperVersion != nil && model.state?.helperVersion != "1.5") {
                     Button(L("Обновить защиту")) { model.restartManagedHelper() }.disabled(model.busy)
                 }
                 if model.backgroundApprovalRequired {
@@ -454,6 +485,24 @@ struct GuardView: View {
             } header: {
                 Text(L("Защищаемые приложения")).id("protection-top")
             }
+            Section(L("Фильтрация Google")) {
+                Picker(L("Режим"), selection: Binding(
+                    get: { model.state?.googleFilteringMode ?? .strict },
+                    set: { model.setGoogleFiltering($0) }
+                )) {
+                    ForEach(GoogleFilteringMode.allCases, id: \.self) { mode in Text(L(mode.title)).tag(mode) }
+                }.disabled(model.busy || model.state?.googleFilteringMode == nil)
+                if model.state?.googleFilteringMode == .resolvedAddresses {
+                    Text(L("Блокируются известные IP выбранных ИИ-сервисов. Новые адреса до обновления DNS могут быть не защищены; общие IP могут затронуть поиск."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if model.state?.googleDNSFallback == true {
+                        Text(L("DNS Google не подтверждён. Временно включены строгие диапазоны.")).foregroundStyle(.orange)
+                    }
+                } else {
+                    Text(L("Общие диапазоны Google защищают Gemini и Antigravity, но могут блокировать поиск и другие сайты Google без VPN."))
+                        .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }.id("google-filtering")
             Section(L("Шлюзы и адреса без VPN")) {
                 if model.state == nil { Text(L("Служба недоступна. Показаны последние сохранённые адреса.")).font(.system(size: 11)).foregroundStyle(.secondary) }
                 domainRows(model.directDomains, direct: true)

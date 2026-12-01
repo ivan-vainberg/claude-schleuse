@@ -17,7 +17,15 @@ SOURCE="$APP_PATH/Contents/Library/LaunchDaemons/com.vainberg.claude-schleuse.gu
 /usr/bin/codesign --verify --deep --strict "$APP_PATH"
 /bin/mkdir -p '/Library/Application Support/Claude Schleuse'
 /usr/sbin/chown root:wheel '/Library/Application Support/Claude Schleuse'
+/bin/chmod -N '/Library/Application Support/Claude Schleuse'
 /bin/chmod 700 '/Library/Application Support/Claude Schleuse'
+# Derive the management pin from the verified, hardened app before stopping the
+# existing service. A missing/invalid pin fails closed, never falls back to UID.
+MANAGEMENT_POLICY=$(/usr/bin/mktemp '/Library/Application Support/Claude Schleuse/management.XXXXXX')
+trap '/bin/rm -f "$MANAGEMENT_POLICY"' EXIT
+"$APP_PATH/Contents/MacOS/claude-schleuse" management-identity "$APP_PATH" > "$MANAGEMENT_POLICY"
+/bin/chmod 600 "$MANAGEMENT_POLICY"
+/bin/mv -f "$MANAGEMENT_POLICY" '/Library/Application Support/Claude Schleuse/management-client.json'
 # Stop respawning before replacement. SIGKILL preserves the active PF rules.
 if /bin/launchctl print "system/$LABEL" >/dev/null 2>&1; then
     /bin/launchctl disable "system/$LABEL"

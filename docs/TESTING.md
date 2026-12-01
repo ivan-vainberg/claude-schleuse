@@ -38,3 +38,12 @@ The observer saves local results and flags below `/Library/Application Support/C
 The CI runner labels follow the [GitHub-hosted runners reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). No CI run is represented as completed before publication.
 
 A separate **Disposable Mac installation smoke test** workflow is manual-only, requires an explicit confirmation input and the main branch, refuses any existing installation, and runs on a fresh hosted VM. It exercises helper installation, reinstallation and removal without opening the GUI or enabling filtering. It [passed on a clean hosted Mac](https://github.com/ivan-vainberg/claude-schleuse/actions/runs/46327581256); it does not validate interactive authorization count, GUI behavior, VPN behavior or IPv6.
+
+## Local VM networking branch
+
+Build 30 adds a host-VPN-bound virtual NIC on macOS 26+, with 105 passing Swift
+tests and 12 packaging tests. Its native DHCP/ARP/TCP-DNS transport and reconnect
+were exercised with simulated guest frames. A disposable tunnel-loss test
+observed no fallback onto other interfaces. These results do not complete
+in-guest public-IP/DNS, full VPN-profile activation, real VPN restart or sleep/wake
+acceptance. See [the VM evidence and limits](VIRTUAL-WORKSPACE.md#host-vpn-networking-build-30).

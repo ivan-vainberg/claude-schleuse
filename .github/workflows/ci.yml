@@ -20,7 +20,11 @@ jobs:
       - name: Check public source
         run: python3 scripts/check-public-source.py
       - name: Check shell syntax
-        run: for script in scripts/*.sh; do bash -n "$script"; done
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          for script in scripts/utm/*.sh scripts/utm/*.command; do sh -n "$script"; done
+          perl -c scripts/utm/proof.pl
+          plutil -lint scripts/utm/guest.plist
       - name: Test package maintenance in isolation
         run: python3 -m unittest discover -s Tests/Packaging -v
       - name: Test Swift core

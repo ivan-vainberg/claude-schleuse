@@ -29,9 +29,10 @@ class UninstallTests(unittest.TestCase):
         self.cli = self.fs / 'usr/local/bin/claude-schleuse'
         self.login = self.home / 'Library/LaunchAgents/com.vainberg.claude-schleuse.login.plist'
         self.settings = self.support / 'config.json'
+        self.management_policy = self.support / 'management-client.json'
         self.document = self.home / 'Documents/completed-project.txt'
         self.secret = self.home / '.secrets/gateway.env'
-        for p in [self.helper, self.login, self.settings, self.document, self.secret]:
+        for p in [self.helper, self.login, self.settings, self.management_policy, self.document, self.secret]:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text('preserve unless explicitly this product runtime')
         self.cli.parent.mkdir(parents=True)
@@ -104,7 +105,7 @@ elif name=='rm':
         r = self.run_uninstall()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(self.jobs.read_text()), [])
-        for p in [self.helper, self.cli, self.login, self.plist]:self.assertFalse(p.exists(), str(p))
+        for p in [self.helper, self.cli, self.login, self.plist, self.management_policy]:self.assertFalse(p.exists(), str(p))
         for p in [self.document, self.secret, self.settings]:self.assertTrue(p.exists(), str(p))
         log = self.log.read_text()
         self.assertLess(log.index('disable\n'), log.index('resume\n'))
@@ -116,6 +117,7 @@ elif name=='rm':
         self.assertTrue(self.helper.exists())
         self.assertTrue(self.cli.exists())
         self.assertTrue(self.plist.exists())
+        self.assertTrue(self.management_policy.exists())
         self.assertIn('system/' + LABEL, json.loads(self.jobs.read_text()))
 
     def test_failed_bootout_keeps_executable(self):
@@ -123,6 +125,7 @@ elif name=='rm':
         self.assertEqual(r.returncode, 5, r.stderr)
         self.assertTrue(self.helper.exists())
         self.assertTrue(self.cli.exists())
+        self.assertTrue(self.management_policy.exists())
 
     def test_modified_control_binary_never_executes(self):
         self.cli.write_text(self.cli.read_text() + '\n# unexpected change\n')
