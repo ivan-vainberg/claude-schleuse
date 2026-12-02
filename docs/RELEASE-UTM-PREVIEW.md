@@ -4,7 +4,7 @@
 
 Build 38 fixes the guest route on which Chrome could resolve a site and connect over TCP, then receive no reply during the TLS handshake. The new kit configures an IPv4-only sing-box tunnel and disables IPv6 on the guest Ethernet service. Guest TCP, DNS and UDP use the encrypted relay to the host’s Happ VPN. PF blocks direct internet access.
 
-On Apple Silicon, download build 38 and generate a fresh kit from the UTM tab. Existing kits keep the settings of the build that created them. The guest network check now fails if the guest has a route to the public IPv6 test address. [Release downloads](https://github.com/ivan-vainberg/claude-schleuse/releases/tag/v1.5-preview.38) · [Guest setup guide](UTM-NEW-INSTALL.md)
+On Apple Silicon, download build 38 and generate a fresh kit from the UTM tab. Existing kits keep the settings of the build that created them. The guest network check now fails if the guest has a route to the public IPv6 test address. [Release downloads](https://github.com/ivan-vainberg/claude-schleuse/releases/tag/current) · [Guest setup guide](UTM-NEW-INSTALL.md)
 
 CI passed on Apple Silicon and Intel. Local checks covered kit generation with sing-box 1.14.6 and the packaged app’s signature. A full installation in a fresh VM with Claude Desktop remains unverified. [Build 38 CI results](https://github.com/ivan-vainberg/claude-schleuse/actions/runs/46768638844)
 

@@ -24,7 +24,7 @@ A native macOS menu bar app that blocks direct connections to selected AI servic
 - Administrator authorization to install or remove the privileged helper.
 - For building: Swift 6+ in Xcode or Apple Command Line Tools, plus the developer tools' Python 3 for packaging/tests.
 
-There are no third-party Swift package dependencies. Runtime components use native macOS frameworks and the system `curl`, PF and launchd tools. The downloadable [UTM preview (build 38)](https://github.com/ivan-vainberg/claude-schleuse/releases/tag/v1.5-preview.38) is **arm64 (Apple Silicon)**.
+There are no third-party Swift package dependencies. Runtime components use native macOS frameworks and the system `curl`, PF and launchd tools. The downloadable [UTM preview](https://github.com/ivan-vainberg/claude-schleuse/releases/tag/current) is **arm64 (Apple Silicon)**.
 
 ## Build and install
 

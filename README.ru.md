@@ -18,7 +18,7 @@
 
 ## Сборка и установка
 
-Нужны macOS 13+, Swift 6+ из Xcode/Command Line Tools. Python 3 нужен для сборки/проверок и подготовки комплекта сети UTM. [Готовый выпуск 38](https://github.com/ivan-vainberg/claude-schleuse/releases/tag/v1.5-preview.38) — arm64 для Apple Silicon.
+Нужны macOS 13+, Swift 6+ из Xcode/Command Line Tools. Python 3 нужен для сборки/проверок и подготовки комплекта сети UTM. [Актуальный выпуск](https://github.com/ivan-vainberg/claude-schleuse/releases/tag/current) — arm64 для Apple Silicon.
 
 ```sh
 bash scripts/test.sh --disable-sandbox
