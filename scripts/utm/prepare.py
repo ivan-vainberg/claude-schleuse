@@ -122,7 +122,7 @@ def prepare(package, binary, license_file, profile, output):
         for folder in (host, guest):
             copy_file(binary, folder / "sing-box", 0o755)
             copy_file(license_file, folder / "LICENSE", 0o644)
-        for name in ("relay.py", "install-host.sh"):
+        for name in ("relay.py", "install-host.sh", "enable-microphone.sh"):
             copy_file(HERE / name, host / name, 0o755)
         for name in ("guest-network.sh", "guest.pf", "guest.plist", "setup-guest.sh",
                      "Install Guest Network.command", "check-guest.sh", "Check Guest Network.command",

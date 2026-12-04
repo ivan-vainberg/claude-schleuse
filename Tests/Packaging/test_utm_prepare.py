@@ -56,6 +56,8 @@ class UTMPreparationTests(unittest.TestCase):
         self.assertEqual((self.output / "guest/guest.json").stat().st_mode & 0o777, 0o600)
         self.assertEqual((self.output / "host/host.json").stat().st_mode & 0o777, 0o600)
         self.assertTrue((self.output / "guest/Check Guest Network.command").exists())
+        self.assertTrue((self.output / "host/enable-microphone.sh").stat().st_mode & 0o100)
+        self.assertFalse((self.output / "guest/enable-microphone.sh").exists())
 
     def test_new_guest_tun_routes_only_ipv4_to_host_relay(self):
         self.prepare()
