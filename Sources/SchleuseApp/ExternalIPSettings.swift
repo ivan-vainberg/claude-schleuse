@@ -141,12 +141,11 @@ extension GuardModel {
     }
 
     func restartManagedHelper() {
-        guard !busy else { return }
+        guard !busy, !changingLoginItem else { return }
         guard Bundle.main.bundlePath == "/Applications/Claude Schleuse.app" else {
             registrationError = L("Переместите приложение в папку Applications и откройте его оттуда."); return
         }
         busy = true; registrationError = nil
-        let wantedLogin = launchAtLogin
         Task {
             let categories = Set(state?.enabledServices ?? UserDefaults.standard.stringArray(forKey: "lastEnabledServices") ?? TargetDomains.defaultEnabledServices)
             let running = await Task.detached { ProcessManager.shared.scanProtectedProcesses(categories: categories) }.value
@@ -174,9 +173,9 @@ extension GuardModel {
                     return error.map { String(describing: $0[NSAppleScript.errorMessage] ?? L("Обновление отменено")) }
                 }.value
                 if let failure { throw NSError(domain: "SchleuseInstall", code: 2, userInfo: [NSLocalizedDescriptionKey: failure]) }
-                if wantedLogin {
+                if launchAtLogin, !changingLoginItem, !LoginStartup.isEnabled, !loginNeedsApproval {
                     let old = SMAppService.agent(plistName: LoginStartup.label)
-                    if !LoginStartup.isEnabled, old.status != .notRegistered { try? await old.unregister() }
+                    if old.status != .notRegistered { try? await old.unregister() }
                     try await Task.detached { try LoginStartup.setEnabled(true) }.value
                 }
                 refreshLoginItem()

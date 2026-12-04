@@ -123,6 +123,15 @@ final class GuardModel: ObservableObject {
     func start() {
         guard !startupAttempted else { return }
         startupAttempted = true
+        if !preview, Bundle.main.bundlePath == "/Applications/Claude Schleuse.app",
+           UserDefaults.standard.object(forKey: LoginStartup.preferenceKey) == nil {
+            refreshLoginItem()
+            if launchAtLogin {
+                UserDefaults.standard.set(true, forKey: LoginStartup.preferenceKey)
+            } else {
+                setLaunchAtLogin(true)
+            }
+        }
         installed = !preview && SchleuseClient.isDaemonInstalled
         guard installed else { refresh(); return }
         startupInProgress = true
@@ -133,8 +142,9 @@ final class GuardModel: ObservableObject {
         guard !preview else { return }
         if LoginStartup.isEnabled { launchAtLogin = true; loginNeedsApproval = false; return }
         let previous = SMAppService.agent(plistName: LoginStartup.label).status
-        launchAtLogin = previous == .enabled || previous == .requiresApproval || SMAppService.mainApp.status == .enabled
-        loginNeedsApproval = false
+        let mainStatus = SMAppService.mainApp.status
+        loginNeedsApproval = previous == .requiresApproval || mainStatus == .requiresApproval
+        launchAtLogin = previous == .enabled || mainStatus == .enabled || loginNeedsApproval
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -146,6 +156,7 @@ final class GuardModel: ObservableObject {
                 if !LoginStartup.isEnabled, previous.status != .notRegistered { try? await previous.unregister() }
                 if SMAppService.mainApp.status != .notRegistered { try? await SMAppService.mainApp.unregister() }
                 try await Task.detached { try LoginStartup.setEnabled(enabled) }.value
+                UserDefaults.standard.set(enabled, forKey: LoginStartup.preferenceKey)
             } catch { loginError = L("Не удалось изменить автозагрузку: ") + error.localizedDescription }
             refreshLoginItem(); changingLoginItem = false
         }
@@ -581,7 +592,7 @@ struct GuardView: View {
             }
             Section(L("Запуск")) {
                 Toggle(L("Запускать приложение при входе в macOS"), isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
-                    .disabled(model.changingLoginItem)
+                    .disabled(model.changingLoginItem || model.busy)
                 Toggle(L("Запускать свёрнутым в строке меню"), isOn: $model.startMinimized)
                 if model.loginNeedsApproval { Button(L("Разрешить автозагрузку в настройках macOS")) { model.openLoginSettings() } }
                 if let error = model.loginError { Text(error).foregroundStyle(.red) }

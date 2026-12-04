@@ -38,7 +38,7 @@ The output is `outputs/Claude Schleuse.app`. Move it to `/Applications`, launch 
 
 The preview uses an **ad-hoc signature** and is not notarized. Downloaded binaries are subject to Gatekeeper. Prefer building from reviewed source; no instruction here disables Gatekeeper or certificate validation.
 
-The installer keeps one privileged service at `/Library/PrivilegedHelperTools/com.vainberg.claude-schleuse.guard`. GUI login startup is a user LaunchAgent. Both are associated with the app for the system Background App Activity list. API credentials are not read by Claude Schleuse.
+The installer keeps one privileged service at `/Library/PrivilegedHelperTools/com.vainberg.claude-schleuse.guard`. On first launch from Applications, the app enables login startup for the current user. Turn it off under Application → Startup. The app remembers that choice across updates. Both are associated with the app for the system Background App Activity list. API credentials are not read by Claude Schleuse.
 
 For a local update, quit the GUI and run:
 
