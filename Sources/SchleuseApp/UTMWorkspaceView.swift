@@ -38,6 +38,7 @@ struct UTMWorkspaceView: View {
                         LabeledContent(L("Шлюз UTM"), value: relayStatus(at: context.date))
                     }
                 }
+                HostForwardingControls(model: model)
                 LabeledContent(L("Туннель в госте"), value: L("Проверяется внутри VM"))
                 Text(L("Шлюз на Маке не подтверждает маршрут Safari, DNS и UDP внутри гостя."))
                     .font(.caption).foregroundStyle(.secondary)
@@ -71,12 +72,6 @@ struct UTMWorkspaceView: View {
         }.formStyle(.grouped)
     }
 
-    private struct RelayStatus: Decodable {
-        let package: String
-        let time: TimeInterval
-        let status: String
-    }
-
     private var setupKitURL: URL? {
         guard let url = Bundle.main.resourceURL?.appendingPathComponent("UTMSetup"),
               FileManager.default.fileExists(atPath: url.appendingPathComponent("README.md").path) else { return nil }
@@ -97,11 +92,8 @@ struct UTMWorkspaceView: View {
     }
 
     private func relayStatus(at date: Date) -> String {
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Claude Schleuse/UTM Network/status.json")
-        guard let data = try? Data(contentsOf: url), let report = try? JSONDecoder().decode(RelayStatus.self, from: data),
-              report.package == packagePath else { return L("Не настроен для этой машины") }
-        guard (0...15).contains(date.timeIntervalSince1970 - report.time) else { return L("Служба шлюза недоступна") }
+        guard let report = UTMRelayReport.read(), report.package == packagePath else { return L("Не настроен для этой машины") }
+        guard report.isFresh(at: date) else { return L("Служба шлюза недоступна") }
         switch report.status {
         case "relay": return L("Принимает подключения Host Only")
         case "profile": return L("Закрыт. Выберите профиль Happ для UTM")

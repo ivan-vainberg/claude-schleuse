@@ -73,7 +73,9 @@ The optional **Permissions** check reads saved system records for Full Disk Acce
 
 The UTM tab opens the UTM library and a selected virtual machine package, including one on an external SSD. UTM manages guest installation, storage, and power.
 
-For a fresh macOS VM, generate a new network kit from the UTM tab in build 38. The guest uses IPv4 through the host’s Happ VPN, and PF blocks direct internet access on the Host Only adapter. This avoids the IPv6 route on which the TLS handshake failed in Chromium (Claude Desktop uses Chromium through Electron). Kits generated with build 37 retain the earlier settings. [UTM setup and verification](docs/UTM-NEW-INSTALL.md)
+If host IP forwarding blocks the UTM gateway, a warning appears on every tab. Open UTM settings and turn forwarding off to let the gateway reconnect. Changing IPv4 and IPv6 forwarding requires administrator approval and can affect Internet Sharing and other VMs using NAT.
+
+For a fresh macOS VM, generate a new network kit from the UTM tab. The guest uses IPv4 through the host’s Happ VPN, and PF blocks direct internet access on the Host Only adapter. This avoids the IPv6 route on which the TLS handshake failed in Chromium (Claude Desktop uses Chromium through Electron). Kits generated with build 37 retain the earlier settings. [UTM setup and verification](docs/UTM-NEW-INSTALL.md)
 
 Google filtering defaults to strict shared ranges. An optional [resolved-address mode](docs/GOOGLE-FILTERING.md) reduces collateral search blocks with explicitly reduced coverage.
 

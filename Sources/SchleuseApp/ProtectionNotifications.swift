@@ -40,6 +40,11 @@ final class ProtectionNotifications {
         }
     }
 
+    func sendUTMGatewayWarning() {
+        deliver(id: "schleuse.utm.forwarding", title: L("Интернет через шлюз UTM заблокирован"),
+                body: L("На Mac включена переадресация IP. Чтобы восстановить связь ВМ, выключите её на вкладке UTM."))
+    }
+
     func sendTest() async -> Bool {
         let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()

@@ -8,6 +8,8 @@ final class GuardModel: ObservableObject {
     static let shared = GuardModel()
     @Published var page: AppPage = .overview
     @Published var utmWorkspaceError: String?
+    @Published private(set) var utmGatewayBlocked = false
+    @Published var changingHostForwarding = false
     @Published var protectionFocus: String?
     @Published var installed = false
     @Published var state: SchleuseState? {
@@ -152,6 +154,13 @@ final class GuardModel: ObservableObject {
     func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
 
     func refresh() {
+        if !preview {
+            let blocked = UTMRelayReport.read()?.blockedByForwarding == true
+            if utmGatewayBlocked != blocked {
+                utmGatewayBlocked = blocked
+                if blocked && notificationsEnabled { notificationManager.sendUTMGatewayWarning() }
+            }
+        }
         refreshPermissionAudit()
         refreshLoginItem()
         guard !busy, !refreshing else { return }
@@ -345,6 +354,27 @@ struct GuardView: View {
                 ForEach(AppPage.allCases, id: \.self) { page in Text(page.title).tag(page) }
             }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 20).padding(.vertical, 12)
             Divider()
+            if model.utmGatewayBlocked {
+                let card = RoundedRectangle(cornerRadius: 6, style: .continuous)
+                HStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.title2).foregroundStyle(.orange).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L("Интернет через шлюз UTM заблокирован")).font(.headline)
+                        Text(L("На Mac включена переадресация IP. Чтобы восстановить связь ВМ, выключите её на вкладке UTM."))
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    if model.page != .workspace {
+                        Button(L("Открыть UTM в настройках")) { model.page = .workspace }
+                    }
+                }
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.16), in: card)
+                .overlay { card.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5) }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+            }
             Group {
                 switch model.page {
                 case .overview: overview
