@@ -124,27 +124,19 @@ final class GuardModel: ObservableObject {
         guard !startupAttempted else { return }
         startupAttempted = true
         if !preview, Bundle.main.bundlePath == "/Applications/Claude Schleuse.app",
-           UserDefaults.standard.object(forKey: LoginStartup.preferenceKey) == nil {
-            refreshLoginItem()
-            if launchAtLogin {
-                UserDefaults.standard.set(true, forKey: LoginStartup.preferenceKey)
-            } else {
-                setLaunchAtLogin(true)
-            }
+           !UserDefaults.standard.bool(forKey: LoginStartup.migrationKey) {
+            setLaunchAtLogin(UserDefaults.standard.object(forKey: LoginStartup.preferenceKey) as? Bool ?? true)
         }
         installed = !preview && SchleuseClient.isDaemonInstalled
-        guard installed else { refresh(); return }
-        startupInProgress = true
-        enable()
+        startupInProgress = installed || (!preview && FileManager.default.fileExists(atPath: SchleuseSocketConfig.bundledLaunchdPlistPath))
+        if installed { enable() } else { refresh() }
     }
 
     func refreshLoginItem() {
         guard !preview else { return }
-        if LoginStartup.isEnabled { launchAtLogin = true; loginNeedsApproval = false; return }
-        let previous = SMAppService.agent(plistName: LoginStartup.label).status
-        let mainStatus = SMAppService.mainApp.status
-        loginNeedsApproval = previous == .requiresApproval || mainStatus == .requiresApproval
-        launchAtLogin = previous == .enabled || mainStatus == .enabled || loginNeedsApproval
+        let status = SMAppService.mainApp.status
+        loginNeedsApproval = status == .requiresApproval
+        launchAtLogin = status == .enabled || loginNeedsApproval
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -152,11 +144,7 @@ final class GuardModel: ObservableObject {
         changingLoginItem = true; loginError = nil
         Task {
             do {
-                let previous = SMAppService.agent(plistName: LoginStartup.label)
-                if !LoginStartup.isEnabled, previous.status != .notRegistered { try? await previous.unregister() }
-                if SMAppService.mainApp.status != .notRegistered { try? await SMAppService.mainApp.unregister() }
                 try await Task.detached { try LoginStartup.setEnabled(enabled) }.value
-                UserDefaults.standard.set(enabled, forKey: LoginStartup.preferenceKey)
             } catch { loginError = L("Не удалось изменить автозагрузку: ") + error.localizedDescription }
             refreshLoginItem(); changingLoginItem = false
         }
@@ -188,6 +176,7 @@ final class GuardModel: ObservableObject {
                 self.verifiedAt = nil
             }
             refreshing = false
+            if startupInProgress, !busy, reply?.success == true { enable() }
         }
     }
 
@@ -212,6 +201,7 @@ final class GuardModel: ObservableObject {
 
     func enable() {
         guard installed, !busy, !preview else { startupInProgress = false; return }
+        let requestedAtStartup = startupInProgress
         busy = true; error = nil; verifiedAt = nil
         Task {
             let result = await Task.detached { () -> IPCResponse? in
@@ -226,9 +216,6 @@ final class GuardModel: ObservableObject {
                     guard configured?.success == true else { return configured }
                 }
                 if configured?.state?.isFirewallLive == true { return SchleuseClient.send(.selfTest) }
-                guard configured?.state?.protectedProcesses.filter({ $0.category != "Browsers" }).isEmpty == true else {
-                    return IPCResponse(success: false, message: L("Сначала закройте защищаемые приложения. Затем включите защиту и откройте нужное через Claude Schleuse."), state: configured?.state)
-                }
                 guard let enabled = SchleuseClient.send(.enableGuard) else { return nil }
                 guard enabled.success else { return enabled }
                 return SchleuseClient.send(.selfTest)
@@ -239,8 +226,10 @@ final class GuardModel: ObservableObject {
                result?.state?.leakProbePassed == true { verifiedAt = Date(); lastCheckAt = verifiedAt }
             else { error = message }
             busy = false
-            startupInProgress = false
-            refresh()
+            // A login-time socket can appear before the helper accepts its first request.
+            // A subsequent successful status poll retries only that pending startup.
+            startupInProgress = requestedAtStartup && result == nil
+            if !startupInProgress { refresh() }
         }
     }
 
@@ -645,6 +634,13 @@ struct GuardView: View {
 
 @main
 struct ClaudeSchleuseApp: App {
+    init() {
+        if CommandLine.arguments.contains("--unregister-login") {
+            do { try LoginStartup.setEnabled(false); exit(0) }
+            catch { FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8)); exit(1) }
+        }
+    }
+
     @NSApplicationDelegateAdaptor(GuardAppDelegate.self) private var appDelegate
     var body: some Scene {
         WindowGroup(L("Claude Schleuse")) { GuardView().onAppear { appDelegate.prepareInitialPresentation() } }

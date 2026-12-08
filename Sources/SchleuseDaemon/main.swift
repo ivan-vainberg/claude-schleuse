@@ -109,7 +109,7 @@ final class DaemonServer: @unchecked Sendable {
     private var cachedTargets: Set<String> = []
     private var cachedGoogleFallback: Set<String> = []
     private var cachedGoogleIPs: Set<String> = []
-    private var pendingGoogleStateKills: Set<String> = []
+    private var pendingStateKills: Set<String> = []
     private var cachedDirectTargets: Set<String> = []
     private var cachedEndpoints: Set<String> = []
     private var cachedIPSources: Set<String> = []
@@ -269,7 +269,7 @@ final class DaemonServer: @unchecked Sendable {
     // MARK: Firewall
 
     /// Builds and loads the ruleset for the current settings, then proves it works. Runs on pfQueue.
-    private func applyGuard() -> (ok: Bool, message: String) {
+    private func applyGuard(clearExistingConnections: Bool = false) -> (ok: Bool, message: String) {
         let keys = locked { config.browserProtection.effectiveServices(native: config.services) }
         let routing = locked { (config.directDomains, config.additionalVPNHosts) }
         let googleMode = locked { config.googleFilteringMode }
@@ -287,12 +287,12 @@ final class DaemonServer: @unchecked Sendable {
 
         do {
             let selection = ([googleMode.rawValue] + keys.sorted() + routing.0.sorted() + routing.1.sorted()).joined(separator: "|")
-            if selection != cachedSelection { cachedTargets = []; cachedGoogleIPs = []; pendingGoogleStateKills = []; cachedSelection = selection }
+            if selection != cachedSelection { cachedTargets = []; cachedGoogleIPs = []; pendingStateKills = []; cachedSelection = selection }
             let googleHosts = TargetDomains.services.filter { keys.contains($0.key) && GoogleFilteringPolicy.services.contains($0.key) }.flatMap(\.hosts)
             let googleIPs = Set(googleHosts.flatMap { resolved[$0] ?? [] })
             let addedGoogle = googleMode == .resolvedAddresses
                 ? googleIPs.subtracting(cachedGoogleIPs).union(googleFallback.subtracting(cachedGoogleFallback)) : []
-            pendingGoogleStateKills.formUnion(addedGoogle)
+            pendingStateKills.formUnion(addedGoogle)
             cachedGoogleIPs.formUnion(googleIPs)
             cachedTargets.formUnion(targets)
             cachedGoogleFallback = googleFallback
@@ -306,10 +306,11 @@ final class DaemonServer: @unchecked Sendable {
             let blockV6 = locked { config.ipGuardSettings.enabled && state.ipGuard?.report?.context.checkIPv6 != true }
             try pf.loadAnchor(rules: pf.generateRules(targetIPs: block ? guardedTargets.union(cachedDirectTargets) : guardedTargets,
                 vpnEndpoints: endpoints, blockAllTargets: block, blockIPv6Targets: blockV6, ipCheckSourceIPs: cachedIPSources))
-            if !pendingGoogleStateKills.isEmpty, !pf.killStates(to: pendingGoogleStateKills, sparing: cachedEndpoints) {
-                throw NSError(domain: "GoogleFiltering", code: 1, userInfo: [NSLocalizedDescriptionKey: "Не удалось закрыть прежние соединения Google."])
+            if clearExistingConnections { pendingStateKills.formUnion(guardedTargets) }
+            if !pendingStateKills.isEmpty, !pf.killStates(to: pendingStateKills, sparing: cachedEndpoints) {
+                throw NSError(domain: "NetworkGuard", code: 1, userInfo: [NSLocalizedDescriptionKey: "Не удалось закрыть прежние соединения к защищаемым адресам."])
             }
-            pendingGoogleStateKills = []
+            pendingStateKills = []
             if block { _ = pf.killStates(to: guardedTargets.union(cachedDirectTargets), sparing: cachedEndpoints) }
             locked { state.ipGuard?.trafficBlocked = block; state.ipGuard?.ipv6Blocked = block || blockV6; state.googleDNSFallback = !googleFallback.isEmpty }
         } catch {
@@ -731,7 +732,7 @@ final class DaemonServer: @unchecked Sendable {
                     let result = applyGuard()
                     if previous == .resolvedAddresses, mode == .strict, result.ok,
                        !PFController.shared.killStates(to: cachedTargets.union(cachedGoogleFallback), sparing: cachedEndpoints) {
-                        pendingGoogleStateKills.formUnion(cachedTargets.union(cachedGoogleFallback))
+                        pendingStateKills.formUnion(cachedTargets.union(cachedGoogleFallback))
                         locked { state.lastError = "Не удалось закрыть прежние соединения Google."; state.leakProbePassed = false }
                         return (ok: false, message: "Не удалось закрыть прежние соединения Google.")
                     }
@@ -774,7 +775,8 @@ final class DaemonServer: @unchecked Sendable {
                 message: enabled ? "Защита будет включаться при загрузке macOS." : "Автоматическое включение при загрузке macOS выключено.", state: snapshot())
 
         case .enableGuard:
-            locked {
+            let wasActive = locked {
+                let active = state.isGuardActive && !state.isPaused
                 config.guardEnabled = true
                 config.save()
                 setGuardMarker(true)
@@ -782,8 +784,9 @@ final class DaemonServer: @unchecked Sendable {
                 state.isPaused = false
                 state.pauseRemainingSeconds = 0
                 pauseDeadline = nil
+                return active
             }
-            let result = pfQueue.sync { applyGuard() }
+            let result = pfQueue.sync { applyGuard(clearExistingConnections: !wasActive) }
             log(result.message)
             // The monitor has not ticked yet after a cold start; without this the reply says "unknown".
             refreshIdleSnapshot()

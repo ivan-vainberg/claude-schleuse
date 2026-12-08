@@ -84,6 +84,10 @@ if [[ "$ACCOUNT" != root && "$ACCOUNT" != loginwindow ]]; then
     if /bin/launchctl print "gui/$USER_ID/com.vainberg.claude-schleuse.login" >/dev/null 2>&1; then
         /bin/launchctl bootout "gui/$USER_ID/com.vainberg.claude-schleuse.login" || exit 5
     fi
+    APP_BIN='/Applications/Claude Schleuse.app/Contents/MacOS/ClaudeSchleuse'
+    if [[ -x "$APP_BIN" ]] && [[ $(/usr/bin/plutil -extract CFBundleVersion raw -o - '/Applications/Claude Schleuse.app/Contents/Info.plist') -ge 45 ]]; then
+        /bin/launchctl asuser "$USER_ID" /usr/bin/sudo -H -u "$ACCOUNT" "$APP_BIN" --unregister-login
+    fi
     /bin/rm -f "$USER_HOME/Library/LaunchAgents/com.vainberg.claude-schleuse.login.plist"
 fi
 /bin/rm -f "$HELPER" "$CLI" "$SUPPORT/claude-schleuse-daemon" "$SUPPORT/management-client.json"

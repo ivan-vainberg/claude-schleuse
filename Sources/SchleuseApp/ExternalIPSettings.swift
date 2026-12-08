@@ -173,11 +173,6 @@ extension GuardModel {
                     return error.map { String(describing: $0[NSAppleScript.errorMessage] ?? L("Обновление отменено")) }
                 }.value
                 if let failure { throw NSError(domain: "SchleuseInstall", code: 2, userInfo: [NSLocalizedDescriptionKey: failure]) }
-                if launchAtLogin, !changingLoginItem, !LoginStartup.isEnabled, !loginNeedsApproval {
-                    let old = SMAppService.agent(plistName: LoginStartup.label)
-                    if old.status != .notRegistered { try? await old.unregister() }
-                    try await Task.detached { try LoginStartup.setEnabled(true) }.value
-                }
                 refreshLoginItem()
                 installed = true; backgroundApprovalRequired = false
                 busy = false; startupInProgress = true

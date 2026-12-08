@@ -82,7 +82,7 @@ elif name=='rm':
             p.symlink_to(stub)
             prefix = '/bin/' if command in ['ps', 'launchctl', 'rm'] else '/usr/bin/'
             source = source.replace(prefix + command, str(p))
-        for prefix in ['/Library/', '/usr/local/', '/var/run/']:
+        for prefix in ['/Library/', '/usr/local/', '/var/run/', '/Applications/']:
             source = source.replace(prefix, str(self.fs) + prefix)
         source = source.replace('$USER_HOME' + str(self.fs) + '/Library/', '$USER_HOME/Library/')
         self.script = self.root / 'uninstall.sh'
