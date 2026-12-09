@@ -29,9 +29,12 @@ trap '/bin/rm -f "$MANAGEMENT_POLICY"' EXIT
 # Stop respawning before replacement. SIGKILL preserves the active PF rules.
 if /bin/launchctl print "system/$LABEL" >/dev/null 2>&1; then
     /bin/launchctl disable "system/$LABEL"
-    /bin/launchctl kill SIGKILL "system/$LABEL" || true
+    /bin/launchctl kill SIGKILL "system/$LABEL" 2>/dev/null || true
     /bin/launchctl bootout "system/$LABEL"
 fi
+# Older builds also registered this label through SMAppService. Retire that
+# registration even when the system plist already exists. Do this before bootstrap.
+"$APP_PATH/Contents/MacOS/ClaudeSchleuse" --retire-bundled-daemon
 /usr/bin/install -o root -g wheel -m 644 "$SOURCE" "$PLIST"
 # One root-owned copy of the bundled component; no additional launchd job.
 if [[ ! -d /Library/PrivilegedHelperTools ]]; then
@@ -47,12 +50,12 @@ fi
 # Root-owned digest permits safe maintenance even when /usr/local/bin is writable.
 /usr/bin/shasum -a 256 "$APP_PATH/Contents/MacOS/claude-schleuse" | /usr/bin/awk '{print $1}' > '/Library/Application Support/Claude Schleuse/control.sha256'
 /bin/chmod 600 '/Library/Application Support/Claude Schleuse/control.sha256'
-for attempt in {1..6}; do
+for attempt in {1..30}; do
     if SCHLEUSE_MANAGED=1 "$APP_PATH/Contents/MacOS/claude-schleuse" ping >/dev/null 2>&1; then
         echo 'Встроенная служба установлена.'
         exit 0
     fi
-    /bin/sleep 0.2
+    /bin/sleep 0.5
 done
-echo 'Служба установлена, но пока не ответила.' >&2
+echo 'SCHLEUSE_WAITING_FOR_SERVICE' >&2
 exit 4

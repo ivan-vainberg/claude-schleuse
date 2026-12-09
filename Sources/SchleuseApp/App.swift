@@ -32,6 +32,14 @@ final class GuardModel: ObservableObject {
     @Published var newVPN = ""
     @Published var lastCheckAt: Date?
     @Published var startupInProgress = false
+    private var startupBegan = Date()
+    var waitingForService: Bool {
+        startupInProgress && state == nil && Date().timeIntervalSince(startupBegan) < 30
+    }
+    func beginServiceStartup() {
+        startupBegan = Date()
+        startupInProgress = true
+    }
     @Published var permissionAudit: PermissionAuditPreferences = {
         guard let data = UserDefaults.standard.data(forKey: "permissionAudit"),
               let value = try? JSONDecoder().decode(PermissionAuditPreferences.self, from: data) else { return .init() }
@@ -91,7 +99,8 @@ final class GuardModel: ObservableObject {
     var ready: Bool { refusal == nil }
     var protection: ProtectionStatus { .resolve(installed: installed, state: state) }
     var protectionColor: NSColor {
-        if startupInProgress { return .systemBlue }
+        if startupInProgress && (state != nil || waitingForService) { return .systemBlue }
+        if startupInProgress { return .systemRed }
         if state?.ipGuard?.trafficBlocked == true { return .systemRed }
         if state?.googleDNSFallback == true, state?.isGuardActive == true, state?.isPaused != true { return .systemOrange }
         if protection == .active, ipCheckEnabled, ipRefusal != nil { return .systemOrange }
@@ -103,6 +112,7 @@ final class GuardModel: ObservableObject {
         }
     }
     var statusTitle: String {
+        if startupInProgress && state == nil { return waitingForService ? L("Ожидаем службу защиты") : L("Служба защиты не отвечает.") }
         if startupInProgress { return L("Включаем защиту") }
         if state?.ipGuard?.trafficBlocked == true { return L("Трафик заблокирован") }
         if protection == .active, ipCheckEnabled, ipRefusal != nil { return L("Внешний IP не подтверждён") }
@@ -335,6 +345,9 @@ struct GuardView: View {
         Color(nsColor: model.protectionColor)
     }
     private var subtitle: String {
+        if model.startupInProgress && model.state == nil {
+            return model.waitingForService ? L("Защита включится, когда служба ответит.") : L("Автозапуск защиты задерживается. Проверьте фоновые объекты в настройках macOS.")
+        }
         if model.startupInProgress { return L("Проверяем блокировку прямого выхода.") }
         if model.ipCheckEnabled, model.ipRefusal != nil { return model.ipStatus }
         if model.state?.googleDNSFallback == true, model.state?.isGuardActive == true, model.state?.isPaused != true { return L("DNS Google не подтверждён. Временно включены строгие диапазоны.") }
@@ -425,7 +438,7 @@ struct GuardView: View {
                         Spacer(minLength: 0)
                         if model.busy { ProgressView().controlSize(.small) }
                     }.controlSize(.large).disabled(model.busy)
-                } else {
+                } else if !model.startupInProgress {
                     Button(L("Подключить защиту")) { model.install() }.buttonStyle(.borderedProminent).disabled(model.busy)
                 }
                 if let reason = model.launchRefusal, !model.busy, model.installed {
@@ -440,7 +453,7 @@ struct GuardView: View {
                 if model.backgroundApprovalRequired {
                     Button(L("Разрешить в настройках macOS")) { model.openLoginSettings() }
                 }
-                if model.installed && model.state == nil {
+                if (model.installed || model.startupInProgress) && model.state == nil && !model.waitingForService {
                     Button(L("Восстановить подключение")) { model.restartManagedHelper() }.disabled(model.busy)
                 }
             }
@@ -635,6 +648,18 @@ struct GuardView: View {
 @main
 struct ClaudeSchleuseApp: App {
     init() {
+        if CommandLine.arguments.contains("--retire-bundled-daemon") {
+            let service = SMAppService.daemon(plistName: SchleuseSocketConfig.managedPlistName)
+            do {
+                if service.status == .enabled || service.status == .requiresApproval {
+                    try service.unregister()
+                }
+                exit(0)
+            } catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(1)
+            }
+        }
         if CommandLine.arguments.contains("--unregister-login") {
             do { try LoginStartup.setEnabled(false); exit(0) }
             catch { FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8)); exit(1) }

@@ -47,6 +47,14 @@ PY
 # Exercise update registration without opening the GUI or changing network routes.
 sudo -n /bin/bash "$APP/Contents/Resources/install-bundled-helper.sh" "$APP"
 "$CLI" ping >/dev/null
+# Reload the persistent system plist as launchd would at boot, then wake the
+# idle service as a normal login user. No installer runs between these steps.
+LABEL=com.vainberg.claude-schleuse.guard
+PLIST="/Library/LaunchDaemons/$LABEL.plist"
+sudo -n /bin/launchctl bootout "system/$LABEL"
+sudo -n /bin/launchctl bootstrap system "$PLIST"
+"$CLI" ping >/dev/null
+sudo -n /bin/launchctl print "system/$LABEL" | awk -v plist="$PLIST" '$1 == "path" && $3 == plist {found=1} END {exit !found}'
 sudo -n /bin/bash scripts/uninstall-helper.sh --purge-settings
 test ! -e "$HELPER"
 test ! -e "$CLI"

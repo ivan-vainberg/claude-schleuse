@@ -154,12 +154,6 @@ extension GuardModel {
                 busy = false; return
             }
             do {
-                // Remove only the earlier SMAppService registration during migration.
-                // Ordinary installs and subsequent updates use one administrator request.
-                if !FileManager.default.fileExists(atPath: SchleuseSocketConfig.bundledLaunchdPlistPath) {
-                    let old = SMAppService.daemon(plistName: SchleuseSocketConfig.managedPlistName)
-                    if old.status != .notRegistered { try? await old.unregister() }
-                }
                 state = nil; verifiedAt = nil
                 guard let script = Bundle.main.url(forResource: "install-bundled-helper", withExtension: "sh") else {
                     throw NSError(domain: "SchleuseInstall", code: 1, userInfo: [NSLocalizedDescriptionKey: L("Компонент обновления отсутствует.")])
@@ -169,14 +163,18 @@ extension GuardModel {
                 let source = "do shell script \"" + escaped + "\" with administrator privileges"
                 let failure = await Task.detached { () -> String? in
                     var error: NSDictionary?
-                    NSAppleScript(source: source)?.executeAndReturnError(&error)
+                    guard let script = NSAppleScript(source: source) else { return L("Компонент обновления отсутствует.") }
+                    script.executeAndReturnError(&error)
+                    // The installer completed registration. launchd may still be starting the helper.
+                    if (error?[NSAppleScript.errorNumber] as? NSNumber)?.intValue == 4,
+                       (error?[NSAppleScript.errorMessage] as? String)?.contains("SCHLEUSE_WAITING_FOR_SERVICE") == true { return nil }
                     return error.map { String(describing: $0[NSAppleScript.errorMessage] ?? L("Обновление отменено")) }
                 }.value
                 if let failure { throw NSError(domain: "SchleuseInstall", code: 2, userInfo: [NSLocalizedDescriptionKey: failure]) }
                 refreshLoginItem()
                 installed = true; backgroundApprovalRequired = false
-                busy = false; startupInProgress = true
-                enable()
+                busy = false; beginServiceStartup()
+                refresh()
                 return
             } catch { registrationError = error.localizedDescription }
             busy = false
