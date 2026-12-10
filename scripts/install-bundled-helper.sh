@@ -61,14 +61,19 @@ if [[ $("$APP_PATH/Contents/MacOS/ClaudeSchleuse" --background-status) == requir
     exit 0
 fi
 /bin/launchctl enable "system/$LABEL"
-if ! /bin/launchctl bootstrap system "$PLIST"; then
-    if ! /bin/launchctl print "system/$LABEL" >/dev/null 2>&1; then
-        if [[ -f "$OLD_PLIST" ]]; then
-            /bin/rm -f "$PLIST"
-            /bin/launchctl bootstrap system "$OLD_PLIST" || true
-        fi
-        exit 3
+# Wait for the previous bootout to finish. macOS can also load the new
+# registration itself between the two launchctl calls.
+for attempt in {1..20}; do
+    if /bin/launchctl bootstrap system "$PLIST" 2>/dev/null || /bin/launchctl print "system/$LABEL" >/dev/null 2>&1; then break; fi
+    /bin/sleep 0.5
+done
+if ! /bin/launchctl print "system/$LABEL" >/dev/null 2>&1; then
+    if [[ -f "$OLD_PLIST" ]]; then
+        /bin/rm -f "$PLIST"
+        /bin/launchctl bootstrap system "$OLD_PLIST" || true
     fi
+    echo 'Не удалось загрузить системную службу Claude Schleuse.' >&2
+    exit 3
 fi
 if [[ -f "$OLD_PLIST" ]]; then
     /bin/launchctl disable "system/$OLD_LABEL"

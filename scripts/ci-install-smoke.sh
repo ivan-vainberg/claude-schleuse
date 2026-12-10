@@ -55,7 +55,14 @@ test ! -e "$APP/Contents/Library/LaunchDaemons"
 test ! -e /Library/LaunchDaemons/com.vainberg.claude-schleuse.guard.plist
 "$APP/Contents/MacOS/ClaudeSchleuse" --background-status | grep -qx enabled
 sudo -n /bin/launchctl bootout "system/$LABEL"
-sudo -n /bin/launchctl bootstrap system "$PLIST"
+# bootout can return while launchd is still removing an old job/socket.
+# Background Task Management may independently reload the persistent plist.
+for attempt in {1..20}; do
+    if sudo -n /bin/launchctl bootstrap system "$PLIST" || sudo -n /bin/launchctl print "system/$LABEL" >/dev/null 2>&1; then
+        if "$CLI" ping >/dev/null; then break; fi
+    fi
+    sleep 0.5
+done
 "$CLI" ping >/dev/null
 sudo -n /bin/launchctl print "system/$LABEL" | awk -v plist="$PLIST" '$1 == "path" && $3 == plist {found=1} END {exit !found}'
 sudo -n /bin/bash scripts/uninstall-helper.sh --purge-settings
