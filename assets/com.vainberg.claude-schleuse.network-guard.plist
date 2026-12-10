@@ -17,7 +17,7 @@
 		<true/>
 	</dict>
 	<key>Label</key>
-	<string>com.vainberg.claude-schleuse.guard</string>
+	<string>com.vainberg.claude-schleuse.network-guard</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>/Library/PrivilegedHelperTools/com.vainberg.claude-schleuse.guard</string>

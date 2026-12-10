@@ -180,8 +180,8 @@ public struct SchleuseSocketConfig {
     public static let standardSocketPath = "/var/run/claude-schleuse.sock"
     public static let managedSocketPath = "/var/run/claude-schleuse.managed.sock"
     public static let managedRunningMarkerPath = "/var/run/claude-schleuse.managed.pid"
-    public static let bundledLaunchdPlistPath = "/Library/LaunchDaemons/com.vainberg.claude-schleuse.guard.plist"
-    public static let managedPlistName = "com.vainberg.claude-schleuse.guard.plist"
+    public static let bundledLaunchdPlistPath = "/Library/LaunchDaemons/com.vainberg.claude-schleuse.network-guard.plist"
+    public static let previousManagedPlistPath = "/Library/LaunchDaemons/com.vainberg.claude-schleuse.guard.plist"
     public static let frozenStatePath = "/var/run/claude-schleuse.frozen"
     /// Exists only while the daemon process is alive. Clients look at it instead of connecting,
     /// because a connection makes launchd start the daemon.

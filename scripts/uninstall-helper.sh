@@ -14,7 +14,7 @@ done
 SUPPORT='/Library/Application Support/Claude Schleuse'
 HELPER='/Library/PrivilegedHelperTools/com.vainberg.claude-schleuse.guard'
 CLI='/usr/local/bin/claude-schleuse'
-LABELS=(com.vainberg.claude-schleuse.guard com.vainberg.claude-schleuse com.vainberg.claude-schleuse.acceptance)
+LABELS=(com.vainberg.claude-schleuse.network-guard com.vainberg.claude-schleuse.guard com.vainberg.claude-schleuse com.vainberg.claude-schleuse.acceptance)
 if [[ "$DRY_RUN" == 1 ]]; then
     echo 'DRY RUN: no commands or files will be changed.'
     echo 'Require the GUI to be quit; disable protection and resume owned frozen processes.'
@@ -43,7 +43,7 @@ trusted_path() {
     done
 }
 ACTIVE=0
-for label in "${LABELS[@]:0:2}"; do
+for label in "${LABELS[@]:0:3}"; do
     if /bin/launchctl print "system/$label" >/dev/null 2>&1; then ACTIVE=1; fi
 done
 if [[ -S /var/run/claude-schleuse.managed.sock || -S /var/run/claude-schleuse.sock ]]; then ACTIVE=1; fi

@@ -90,6 +90,9 @@ final class GuardModel: ObservableObject {
     private var startupAttempted = false
     private let preview = CommandLine.arguments.contains("--preview") || Bundle.main.bundleIdentifier?.hasSuffix(".preview") == true
     var isPreview: Bool { preview }
+    var previousServiceInstalled: Bool {
+        FileManager.default.fileExists(atPath: SchleuseSocketConfig.previousManagedPlistPath)
+    }
     var managementUpgradeRequired: Bool { installed && state != nil && state?.managementAuthorizationVersion != 1 }
     var managementRefusal: String? {
         managementUpgradeRequired ? L("Обновите службу защиты для этой версии приложения.") : nil
@@ -144,6 +147,8 @@ final class GuardModel: ObservableObject {
 
     func refreshLoginItem() {
         guard !preview else { return }
+        let plist = URL(fileURLWithPath: SchleuseSocketConfig.bundledLaunchdPlistPath)
+        backgroundApprovalRequired = SMAppService.statusForLegacyPlist(at: plist) == .requiresApproval
         let status = SMAppService.mainApp.status
         loginNeedsApproval = status == .requiresApproval
         launchAtLogin = status == .enabled || loginNeedsApproval
@@ -438,7 +443,7 @@ struct GuardView: View {
                         Spacer(minLength: 0)
                         if model.busy { ProgressView().controlSize(.small) }
                     }.controlSize(.large).disabled(model.busy)
-                } else if !model.startupInProgress {
+                } else if !model.startupInProgress && !model.previousServiceInstalled && !model.backgroundApprovalRequired {
                     Button(L("Подключить защиту")) { model.install() }.buttonStyle(.borderedProminent).disabled(model.busy)
                 }
                 if let reason = model.launchRefusal, !model.busy, model.installed {
@@ -447,14 +452,16 @@ struct GuardView: View {
                 if let error = model.registrationError ?? model.error {
                     Text(L(error)).font(.system(size: 12)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 }
-                if model.managementUpgradeRequired || (model.installed && model.state?.helperVersion != nil && model.state?.helperVersion != "1.5") {
+                if model.previousServiceInstalled || model.managementUpgradeRequired || (model.installed && model.state?.helperVersion != nil && model.state?.helperVersion != "1.5") {
                     Button(L("Обновить защиту")) { model.restartManagedHelper() }.disabled(model.busy)
                 }
                 if model.backgroundApprovalRequired {
+                    Text(L("Разрешите фоновый запуск службы Claude Schleuse.")).foregroundStyle(.orange)
                     Button(L("Разрешить в настройках macOS")) { model.openLoginSettings() }
                 }
-                if (model.installed || model.startupInProgress) && model.state == nil && !model.waitingForService {
-                    Button(L("Восстановить подключение")) { model.restartManagedHelper() }.disabled(model.busy)
+                if (model.installed || model.startupInProgress) && model.state == nil && !model.waitingForService && !model.backgroundApprovalRequired && !model.previousServiceInstalled {
+                    Button(L("Повторить подключение")) { model.beginServiceStartup(); model.refresh() }.disabled(model.busy)
+                    Button(L("Переустановить службу с правами администратора…")) { model.restartManagedHelper() }.disabled(model.busy)
                 }
             }
             Section(L("Подключение")) {
@@ -648,17 +655,14 @@ struct GuardView: View {
 @main
 struct ClaudeSchleuseApp: App {
     init() {
-        if CommandLine.arguments.contains("--retire-bundled-daemon") {
-            let service = SMAppService.daemon(plistName: SchleuseSocketConfig.managedPlistName)
-            do {
-                if service.status == .enabled || service.status == .requiresApproval {
-                    try service.unregister()
-                }
-                exit(0)
-            } catch {
-                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
-                exit(1)
+        if CommandLine.arguments.contains("--background-status") {
+            switch SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: SchleuseSocketConfig.bundledLaunchdPlistPath)) {
+            case .enabled: print("enabled")
+            case .requiresApproval: print("requires-approval")
+            case .notFound: print("not-found")
+            default: print("not-registered")
             }
+            exit(0)
         }
         if CommandLine.arguments.contains("--unregister-login") {
             do { try LoginStartup.setEnabled(false); exit(0) }

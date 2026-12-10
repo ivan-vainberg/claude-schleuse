@@ -28,6 +28,15 @@ if /bin/bash "$APP/Contents/Resources/install-bundled-helper.sh" "$APP"; then
     echo 'Application and existing service updated.'
 else
     STATUS=$?
+    # Earlier installers cannot retire the new job when restoring an older app.
+    LABEL='com.vainberg.claude-schleuse.network-guard'
+    if [[ ! -f "$STAGE/previous.bundle/Contents/Resources/$LABEL.plist" && -f "/Library/LaunchDaemons/$LABEL.plist" ]]; then
+        if /bin/launchctl print "system/$LABEL" >/dev/null 2>&1; then
+            /bin/launchctl kill SIGKILL "system/$LABEL" 2>/dev/null || true
+            /bin/launchctl bootout "system/$LABEL"
+        fi
+        /bin/rm -f "/Library/LaunchDaemons/$LABEL.plist"
+    fi
     /bin/mv "$APP" "$STAGE/failed.bundle"
     /bin/mv "$STAGE/previous.bundle" "$APP"
     /bin/bash "$APP/Contents/Resources/install-bundled-helper.sh" "$APP" || true

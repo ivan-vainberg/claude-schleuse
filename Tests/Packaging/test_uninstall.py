@@ -12,7 +12,8 @@ import unittest
 from unittest.mock import patch
 
 PROJECT = Path(__file__).resolve().parents[2]
-LABEL = 'com.vainberg.claude-schleuse.guard'
+LABEL = 'com.vainberg.claude-schleuse.network-guard'
+OLD_LABEL = 'com.vainberg.claude-schleuse.guard'
 
 
 class UninstallTests(unittest.TestCase):
@@ -25,7 +26,7 @@ class UninstallTests(unittest.TestCase):
         self.bin.mkdir()
         self.home = self.fs / 'Home/tester'
         self.support = self.fs / 'Library/Application Support/Claude Schleuse'
-        self.helper = self.fs / 'Library/PrivilegedHelperTools' / LABEL
+        self.helper = self.fs / 'Library/PrivilegedHelperTools' / OLD_LABEL
         self.cli = self.fs / 'usr/local/bin/claude-schleuse'
         self.login = self.home / 'Library/LaunchAgents/com.vainberg.claude-schleuse.login.plist'
         self.settings = self.support / 'config.json'
@@ -41,7 +42,7 @@ class UninstallTests(unittest.TestCase):
         self.digest = self.support / 'control.sha256'
         self.digest.write_text(hashlib.sha256(self.cli.read_bytes()).hexdigest() + '\n')
         self.jobs = self.root / 'jobs.json'
-        self.jobs.write_text(json.dumps(['system/' + x for x in [LABEL, 'com.vainberg.claude-schleuse', 'com.vainberg.claude-schleuse.acceptance']] + ['gui/1001/com.vainberg.claude-schleuse.login']))
+        self.jobs.write_text(json.dumps(['system/' + x for x in [LABEL, OLD_LABEL, 'com.vainberg.claude-schleuse', 'com.vainberg.claude-schleuse.acceptance']] + ['gui/1001/com.vainberg.claude-schleuse.login']))
         self.plist = self.fs / 'Library/LaunchDaemons' / (LABEL + '.plist')
         self.plist.parent.mkdir(parents=True)
         self.plist.write_text('fixture')

@@ -6,7 +6,9 @@ APP='/Applications/Claude Schleuse.app'
 SUPPORT='/Library/Application Support/Claude Schleuse'
 HELPER='/Library/PrivilegedHelperTools/com.vainberg.claude-schleuse.guard'
 CLI='/usr/local/bin/claude-schleuse'
-for path in "$APP" "$SUPPORT" "$HELPER" "$CLI" /Library/LaunchDaemons/com.vainberg.claude-schleuse.guard.plist; do
+LABEL=com.vainberg.claude-schleuse.network-guard
+PLIST="/Library/LaunchDaemons/$LABEL.plist"
+for path in "$PLIST" "$APP" "$SUPPORT" "$HELPER" "$CLI" /Library/LaunchDaemons/com.vainberg.claude-schleuse.guard.plist; do
     [[ ! -e "$path" ]] || { echo 'Refusing: this is not a clean installation target.' >&2; exit 3; }
 done
 cd "$(dirname "$0")/.."
@@ -49,8 +51,9 @@ sudo -n /bin/bash "$APP/Contents/Resources/install-bundled-helper.sh" "$APP"
 "$CLI" ping >/dev/null
 # Reload the persistent system plist as launchd would at boot, then wake the
 # idle service as a normal login user. No installer runs between these steps.
-LABEL=com.vainberg.claude-schleuse.guard
-PLIST="/Library/LaunchDaemons/$LABEL.plist"
+test ! -e "$APP/Contents/Library/LaunchDaemons"
+test ! -e /Library/LaunchDaemons/com.vainberg.claude-schleuse.guard.plist
+"$APP/Contents/MacOS/ClaudeSchleuse" --background-status | grep -qx enabled
 sudo -n /bin/launchctl bootout "system/$LABEL"
 sudo -n /bin/launchctl bootstrap system "$PLIST"
 "$CLI" ping >/dev/null
@@ -59,7 +62,8 @@ sudo -n /bin/bash scripts/uninstall-helper.sh --purge-settings
 test ! -e "$HELPER"
 test ! -e "$CLI"
 test ! -e /Library/LaunchDaemons/com.vainberg.claude-schleuse.guard.plist
-if sudo -n /bin/launchctl print system/com.vainberg.claude-schleuse.guard >/dev/null 2>&1; then exit 4; fi
+test ! -e "$PLIST"
+if sudo -n /bin/launchctl print "system/$LABEL" >/dev/null 2>&1; then exit 4; fi
 # App removal is deliberately separate from service removal.
 sudo -n /bin/rm -rf "$APP"
 echo 'Clean helper install/update/uninstall passed. GUI authorization, VPN and IPv6 were not tested.'

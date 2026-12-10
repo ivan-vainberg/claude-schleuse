@@ -172,7 +172,7 @@ extension GuardModel {
                 }.value
                 if let failure { throw NSError(domain: "SchleuseInstall", code: 2, userInfo: [NSLocalizedDescriptionKey: failure]) }
                 refreshLoginItem()
-                installed = true; backgroundApprovalRequired = false
+                installed = true
                 busy = false; beginServiceStartup()
                 refresh()
                 return

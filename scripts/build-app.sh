@@ -16,8 +16,7 @@ for exe in ClaudeSchleuse claude-schleuse claude-schleuse-daemon; do
 done
 /usr/bin/ditto scripts/install-bundled-helper.sh "$APP/Contents/Resources/install-bundled-helper.sh"
 /usr/bin/ditto scripts/retire-legacy-helper.sh "$APP/Contents/Resources/retire-legacy-helper.sh"
-mkdir -p "$APP/Contents/Library/LaunchDaemons"
-/usr/bin/ditto assets/com.vainberg.claude-schleuse.guard.plist "$APP/Contents/Library/LaunchDaemons/com.vainberg.claude-schleuse.guard.plist"
+/usr/bin/ditto assets/com.vainberg.claude-schleuse.network-guard.plist "$APP/Contents/Resources/com.vainberg.claude-schleuse.network-guard.plist"
 /usr/bin/ditto scripts/uninstall-helper.sh "$APP/Contents/Resources/uninstall-helper.sh"
 /usr/bin/ditto assets/Icons "$APP/Contents/Resources/Icons"
 /usr/bin/ditto assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
@@ -33,7 +32,7 @@ p.write_bytes(plistlib.dumps({
  'CFBundleIdentifier':'com.vainberg.claude-schleuse.app',
  'CFBundleName':'Claude Schleuse','CFBundleDisplayName':'Claude Schleuse',
  'CFBundleIconFile':'AppIcon.icns','CFBundleExecutable':'ClaudeSchleuse','CFBundlePackageType':'APPL',
- 'CFBundleShortVersionString':'1.5','CFBundleVersion':'46',
+ 'CFBundleShortVersionString':'1.5','CFBundleVersion':'47',
  'LSMinimumSystemVersion':'13.0','NSHighResolutionCapable':True,
  'NSHumanReadableCopyright':''
 }))

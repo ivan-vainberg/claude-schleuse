@@ -12,7 +12,7 @@ BACKUP="$SUPPORT/legacy-launchdaemon.disabled.plist"
 # Never retire the old job unless the *new socket* proves kernel blocking and VPN/TUN.
 [[ -S /var/run/claude-schleuse.managed.sock ]] || exit 2
 SCHLEUSE_MANAGED=1 "$CLI" test >/dev/null
-/bin/launchctl print system/com.vainberg.claude-schleuse.guard >/dev/null
+/bin/launchctl print system/com.vainberg.claude-schleuse.network-guard >/dev/null
 /bin/mkdir -p "$SUPPORT"
 RETIRED=0
 rollback() {
